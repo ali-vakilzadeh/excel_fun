@@ -146,3 +146,22 @@ test("partyName", () => {
   assert.equal(M.partyName(db, "p_B"), "Client");
   assert.equal(M.partyName(db, null), "");
 });
+
+test("batch keeps docNo/id lookups correct across add, update, rollback", () => {
+  const { M, db } = fresh();
+  M.add(db, "documents", { docNo: "K-1" });
+  M.batch(db, () => {
+    const d = M.add(db, "documents", { docNo: "K-2" });
+    assert.equal(M.findDocByNo(db, "k-2"), d);
+    assert.equal(M.get(db, "documents", d.id), d);
+    M.update(db, "documents", d.id, { docNo: "K-3" });
+    assert.equal(M.findDocByNo(db, "K-2"), undefined);
+    assert.equal(code(() => M.add(db, "documents", { docNo: "k-3" })), "DUPLICATE");
+    M.add(db, "documents", { docNo: "K-2" });
+  });
+  assert.deepStrictEqual(plain(db.documents.map(d => d.docNo)), ["K-1", "K-3", "K-2"]);
+  assert.throws(() => M.batch(db, () => { M.add(db, "documents", { docNo: "K-9" }); throw new Error("boom"); }));
+  assert.equal(M.findDocByNo(db, "K-9"), undefined);
+  M.add(db, "documents", { docNo: "K-9" });
+  assert.equal(db.documents.length, 4);
+});

@@ -89,7 +89,30 @@
     return db[name];
   }
 
+  // Inside model.batch, lookups use maps built lazily from the arrays and kept up to date by
+  // add/update (all writes in a batch go through the model). Outside a batch they scan.
+  var batchIdx = null;
+
+  function idIndex(db, name) {
+    var key = "id:" + name;
+    if (!batchIdx[key]) {
+      var m = new Map();
+      coll(db, name).forEach(function (r) { m.set(r.id, r); });
+      batchIdx[key] = m;
+    }
+    return batchIdx[key];
+  }
+  function docNoIndex(db) {
+    if (!batchIdx.docNo) {
+      var m = new Map();
+      db.documents.forEach(function (d) { var k = norm(d.docNo); if (!m.has(k)) m.set(k, d); });
+      batchIdx.docNo = m;
+    }
+    return batchIdx.docNo;
+  }
+
   function get(db, name, id) {
+    if (batchIdx && batchIdx.db === db) return idIndex(db, name).get(id);
     var list = coll(db, name);
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return undefined;
@@ -97,8 +120,21 @@
 
   function findDocByNo(db, docNo) {
     var n = norm(docNo);
+    if (batchIdx && batchIdx.db === db) return docNoIndex(db).get(n);
     for (var i = 0; i < db.documents.length; i++) if (norm(db.documents[i].docNo) === n) return db.documents[i];
     return undefined;
+  }
+
+  function indexAdded(db, name, r) {
+    if (!batchIdx || batchIdx.db !== db) return;
+    if (batchIdx["id:" + name]) batchIdx["id:" + name].set(r.id, r);
+    if (name === "documents" && batchIdx.docNo) batchIdx.docNo.set(norm(r.docNo), r);
+  }
+  function indexDocNoChanged(db, rec, oldDocNo) {
+    if (!batchIdx || batchIdx.db !== db || !batchIdx.docNo) return;
+    var m = batchIdx.docNo, oldK = norm(oldDocNo);
+    if (m.get(oldK) === rec) m.delete(oldK);
+    m.set(norm(rec.docNo), rec);
   }
 
   function hasCode(list, code) {
@@ -215,17 +251,18 @@
       .concat([db.settings.parties, db.settings.customFields]);
     var lengths = lists.map(function (l) { return l.length; });
     var outer = batchDepth === 0;
-    if (outer) batchDirty = false;
+    if (outer) { batchDirty = false; batchIdx = { db: db }; }
     batchDepth++;
     try {
       var result = fn();
       batchDepth--;
-      if (outer && batchDirty) changed({ op: "batch" });
+      if (outer) { batchIdx = null; if (batchDirty) changed({ op: "batch" }); }
       return result;
     } catch (e) {
       lists.forEach(function (l, i) { l.length = lengths[i]; });
       batchDepth--;
-      if (outer) batchDirty = false;
+      if (outer) { batchDirty = false; batchIdx = null; }
+      else if (batchIdx) batchIdx = { db: batchIdx.db };   // rolled back: rebuild maps lazily
       throw e;
     }
   }
@@ -274,6 +311,7 @@
     else if (get(db, name, r.id)) throw err("DUPLICATE", name + ": id '" + r.id + "' already exists");
     assertOk(db, name, r);
     list.push(r);
+    indexAdded(db, name, r);
     changed({ op: "add", coll: name, id: r.id });
     return r;
   }
@@ -297,8 +335,10 @@
     });
     if (name === "documents" && typeof next.docNo === "string") next.docNo = next.docNo.trim();
     assertOk(db, name, next);
+    var oldDocNo = rec.docNo;
     Object.keys(rec).forEach(function (k) { if (!(k in next)) delete rec[k]; });
     Object.keys(next).forEach(function (k) { rec[k] = next[k]; });
+    if (name === "documents" && oldDocNo !== rec.docNo) indexDocNoChanged(db, rec, oldDocNo);
     changed({ op: "update", coll: name, id: id });
     return rec;
   }
@@ -338,6 +378,7 @@
     var why = usedBy(db, name, id);
     if (why) throw err("IN_USE", "Cannot delete " + name + " '" + id + "': " + why);
     list.splice(i, 1);
+    if (batchIdx && batchIdx.db === db) batchIdx = { db: db };
     changed({ op: "remove", coll: name, id: id });
   }
 
