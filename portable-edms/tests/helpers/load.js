@@ -7,7 +7,8 @@ const vm = require("node:vm");
 
 const APP_JS = path.join(__dirname, "..", "..", "app", "js");
 
-function load(relFiles) {
+// Returns {EDMS, ctx}; ctx is the vm global (window), for tests that need EDMS_DATA etc.
+function loadWithContext(relFiles) {
   const ctx = {
     console, TextDecoder, TextEncoder, Date, setTimeout, clearTimeout, Promise
   };
@@ -18,7 +19,11 @@ function load(relFiles) {
     if (!fs.existsSync(file)) throw new Error("load.js: cannot find " + rel + " (" + file + ")");
     vm.runInContext(fs.readFileSync(file, "utf8"), ctx, { filename: file });
   }
-  return ctx.EDMS;
+  return { EDMS: ctx.EDMS, ctx };
+}
+
+function load(relFiles) {
+  return loadWithContext(relFiles).EDMS;
 }
 
 // vm objects belong to another realm; JSON round-trip before deepStrictEqual.
@@ -26,4 +31,4 @@ function plain(x) {
   return x === undefined ? undefined : JSON.parse(JSON.stringify(x));
 }
 
-module.exports = { load, plain, APP_JS };
+module.exports = { load, loadWithContext, plain, APP_JS };
