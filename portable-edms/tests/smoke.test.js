@@ -134,3 +134,12 @@ test("smoke: the sheets tab counts every comment and reply sheet of the sample",
   assert.equal(countAttr(html, "rpl-count"), db.replySheets.length);
   assert.equal((html.match(/class="doc-row sheet-row crs-row"/g) || []).length, db.commentSheets.length);
 });
+
+test("smoke: edit-only tabs (import, settings) are hidden in read mode; ?tab=import falls back to the register", { skip }, () => {
+  const html = dump(SAMPLE + "&tab=import");
+  ready(html);
+  assert.ok(!html.includes('id="tab-import"'), "no Import tab in read mode");
+  assert.ok(!html.includes('id="tab-settings"'), "no Settings tab in read mode");
+  assert.ok(html.includes('id="tab-sheets"') && html.includes('id="tab-transmittals"'));
+  assert.equal(regCount(html), 200);
+});
