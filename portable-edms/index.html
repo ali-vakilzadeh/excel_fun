@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PortableEDMS</title>
+<link rel="stylesheet" href="app/css/edms.css">
+</head>
+<body>
+<script>
+  // Catches errors from the very first script on (load order mistakes included).
+  // app.js adds the banner; this only records the message for the smoke tests.
+  (function () {
+    function mark(msg) { document.body.setAttribute("data-edms-error", String(msg)); }
+    window.addEventListener("error", function (e) { mark(e && e.message ? e.message : "Script error"); });
+    window.addEventListener("unhandledrejection", function (e) { var r = e && e.reason; mark(r && r.message ? r.message : String(r)); });
+  })();
+</script>
+<header id="hdr" class="hdr"></header>
+<div id="errbar" class="banner banner-error" role="alert" hidden></div>
+<div id="banner" class="banner" role="alert" hidden></div>
+<nav id="tabs" class="tabs" role="tablist" aria-label="Sections"></nav>
+<main id="view" class="view"></main>
+<aside id="panel" class="panel" aria-label="Document" hidden></aside>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script src="app/js/core/ns.js"></script>
+<script src="app/js/core/model.js"></script>
+<script src="app/js/core/numbering.js"></script>
+<script src="app/js/core/actions.js"></script>
+<script src="app/js/core/status.js"></script>
+<script src="app/js/core/query.js"></script>
+<script src="app/js/io/csv.js"></script>
+<script src="app/js/io/import.js"></script>
+<script src="app/js/io/export.js"></script>
+<script src="app/js/storage/serialize.js"></script>
+<script src="app/js/storage/file-folder.js"></script>
+<script src="app/js/storage/download.js"></script>
+<script src="app/js/ui/dom.js"></script>
+<script src="app/js/ui/shell.js"></script>
+<script src="app/js/app.js"></script>
+</body>
+</html>
