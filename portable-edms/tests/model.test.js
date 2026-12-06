@@ -177,3 +177,73 @@ test("settings.views: empty in a new db, filled in by migrate, kept when present
   assert.equal(M.migrate(kept).settings.views[0].name, "By area");
   assert.deepStrictEqual(plain(M.validateDb(kept)), []);
 });
+
+// ---- settings mutators used by the Settings tab (WP5) ------------------------------------
+test("listUsage counts records that use a code; removeListValue refuses a used code with the count", () => {
+  const { E, M, db } = fresh();
+  seed(M, db);
+  M.add(db, "documents", { docNo: "DOC-002", targetFinal: "AFC" });
+  assert.equal(M.listUsage(db, "issuePurpose", "IFR"), 1);
+  assert.equal(M.listUsage(db, "finalStatus", "AFC"), 1);
+  assert.equal(M.listUsage(db, "reviewResult", "AN"), 0);
+  let e = null; try { M.removeListValue(db, "issuePurpose", "IFR"); } catch (x) { e = x; }
+  assert.equal(e.code, "IN_USE");
+  assert.equal(e.message, "'IFR' is used by 1 revision, so it cannot be removed");
+  M.removeListValue(db, "issuePurpose", "AFP");
+  assert.ok(db.settings.lists.issuePurpose.indexOf("AFP") < 0);
+  assert.equal(code(() => M.removeListValue(db, "finalStatus", "AFC")), "IN_USE");
+  assert.equal(code(() => M.removeListValue(db, "finalStatus", "nope")), "NOT_FOUND");
+  assert.equal(code(() => M.removeListValue(db, "bogus", "x")), "BAD_LIST");
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});
+
+test("addListValue trims, refuses blanks and duplicates (any case); review results carry label and approves", () => {
+  const { M, db } = fresh();
+  M.addListValue(db, "issuePurpose", " IFC ");
+  assert.equal(db.settings.lists.issuePurpose.slice(-1)[0], "IFC");
+  assert.equal(code(() => M.addListValue(db, "issuePurpose", "ifc")), "DUPLICATE");
+  assert.equal(code(() => M.addListValue(db, "finalStatus", "  ")), "REQUIRED");
+  M.addListValue(db, "reviewResult", { code: "NR", label: "Not reviewed", approves: false });
+  assert.deepStrictEqual(plain(db.settings.lists.reviewResult.slice(-1)[0]), { code: "NR", label: "Not reviewed", approves: false });
+  assert.equal(code(() => M.addListValue(db, "reviewResult", { code: "ap", label: "x" })), "DUPLICATE");
+});
+
+test("review results: label and approves are editable; the last approving code cannot go", () => {
+  const { M, db } = fresh();
+  M.updateReviewResult(db, "AN", { label: "Approved as noted", approves: true });
+  assert.deepStrictEqual(plain(db.settings.lists.reviewResult[1]), { code: "AN", label: "Approved as noted", approves: true });
+  M.updateReviewResult(db, "AN", { approves: false });
+  assert.equal(code(() => M.updateReviewResult(db, "AP", { approves: false })), "LAST_APPROVAL");
+  assert.equal(code(() => M.removeListValue(db, "reviewResult", "AP")), "LAST_APPROVAL");
+  assert.equal(code(() => M.updateReviewResult(db, "XX", { label: "x" })), "NOT_FOUND");
+  M.removeListValue(db, "reviewResult", "RJ");
+  assert.deepStrictEqual(plain(db.settings.lists.reviewResult.map((r) => r.code)), ["AP", "AN"]);
+});
+
+test("updateCustomField changes label, type and options; labels stay unique", () => {
+  const { M, db } = fresh();
+  const a = M.addCustomField(db, { label: "Area" });
+  M.addCustomField(db, { label: "Unit" });
+  M.updateCustomField(db, a.id, { label: " Plant area ", type: "list", options: ["100", " 200 ", ""] });
+  assert.deepStrictEqual(plain(db.settings.customFields[0]), { id: "cf01", label: "Plant area", type: "list", options: ["100", "200"] });
+  assert.equal(code(() => M.updateCustomField(db, a.id, { label: "unit" })), "DUPLICATE");
+  assert.equal(code(() => M.updateCustomField(db, a.id, { label: "" })), "REQUIRED");
+  assert.equal(code(() => M.updateCustomField(db, a.id, { type: "money" })), "BAD_TYPE");
+  assert.equal(code(() => M.updateCustomField(db, "cf09", { label: "x" })), "NOT_FOUND");
+});
+
+test("renameReviewer renames the reviewer and its party; updateParty keeps one controller", () => {
+  const { M, db } = fresh();
+  M.renameReviewer(db, "B", " Owner Co ");
+  assert.equal(db.settings.reviewers.B.name, "Owner Co");
+  assert.equal(M.partyName(db, "p_B"), "Owner Co");
+  assert.equal(code(() => M.renameReviewer(db, "B", " ")), "REQUIRED");
+  assert.equal(code(() => M.renameReviewer(db, "C", "x")), "BAD_REVIEWER");
+  assert.equal(code(() => M.updateParty(db, "p_CTRL", { kind: "other" })), "LAST_CONTROLLER");
+  const p = M.add(db, "parties", { name: "DCC 2", kind: "controller" });
+  M.updateParty(db, "p_CTRL", { kind: "other" });
+  assert.equal(M.controllerId(db), p.id);
+  M.updateParty(db, "p_A", { name: "Agent X" });
+  assert.equal(db.settings.reviewers.A.name, "Agent X", "a reviewer's party name is the reviewer's name");
+  assert.equal(code(() => M.updateParty(db, p.id, { kind: "boss" })), "BAD_VALUE");
+});

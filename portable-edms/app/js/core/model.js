@@ -423,6 +423,126 @@
     changed({ op: "settings", key: "customFields" });
   }
 
+  // ---- code lists, custom field edits, reviewer and party names (Settings tab) --------------
+  var LISTS = ["finalStatus", "issuePurpose", "reviewResult"];
+  var PARTY_KINDS = ["originator", "reviewer", "controller", "other"];
+  var LIST_USE = {
+    finalStatus: { coll: "documents", field: "targetFinal", one: "document", many: "documents" },
+    issuePurpose: { coll: "revisions", field: "purpose", one: "revision", many: "revisions" },
+    reviewResult: { coll: "commentSheets", field: "result", one: "comment sheet", many: "comment sheets" }
+  };
+  function listOf(db, key) {
+    if (LISTS.indexOf(key) < 0) throw err("BAD_LIST", "Unknown list '" + key + "'");
+    return db.settings.lists[key];
+  }
+  function codeOf(v) { return v && typeof v === "object" ? v.code : v; }
+
+  // Number of records whose field holds this code (documents, revisions or comment sheets).
+  function listUsage(db, key, code) {
+    listOf(db, key);
+    var u = LIST_USE[key];
+    return db[u.coll].filter(function (r) { return r[u.field] === code; }).length;
+  }
+
+  // value: a string, or {code, label, approves} for reviewResult.
+  function addListValue(db, key, value) {
+    var list = listOf(db, key);
+    var isResult = key === "reviewResult";
+    var code = String(codeOf(value) == null ? "" : codeOf(value)).trim();
+    if (!code) throw err("REQUIRED", "A code is required");
+    if (list.some(function (v) { return norm(codeOf(v)) === norm(code); })) throw err("DUPLICATE", "'" + code + "' is already in the list");
+    var item = isResult ? { code: code, label: String(value.label == null ? "" : value.label).trim() || code, approves: value.approves === true } : code;
+    list.push(item);
+    changed({ op: "settings", key: "lists" });
+    return item;
+  }
+
+  function approvingCount(db) {
+    return db.settings.lists.reviewResult.filter(function (r) { return r.approves === true; }).length;
+  }
+
+  function removeListValue(db, key, code) {
+    var list = listOf(db, key);
+    var i = -1;
+    for (var k = 0; k < list.length; k++) if (codeOf(list[k]) === code) { i = k; break; }
+    if (i < 0) throw err("NOT_FOUND", "'" + code + "' is not in the list");
+    var n = listUsage(db, key, code), u = LIST_USE[key];
+    if (n) throw err("IN_USE", "'" + code + "' is used by " + n + " " + (n === 1 ? u.one : u.many) + ", so it cannot be removed");
+    if (key === "reviewResult" && list[i].approves === true && approvingCount(db) === 1) {
+      throw err("LAST_APPROVAL", "At least one review result must count as approval");
+    }
+    list.splice(i, 1);
+    changed({ op: "settings", key: "lists" });
+  }
+
+  // The code itself is not renamed (records refer to it); label and approves are.
+  function updateReviewResult(db, code, patch) {
+    var r = db.settings.lists.reviewResult.filter(function (x) { return x.code === code; })[0];
+    if (!r) throw err("NOT_FOUND", "Review result '" + code + "' not found");
+    patch = patch || {};
+    if (patch.approves === false && r.approves === true && approvingCount(db) === 1) {
+      throw err("LAST_APPROVAL", "At least one review result must count as approval");
+    }
+    if (patch.label !== undefined) r.label = String(patch.label).trim() || r.code;
+    if (patch.approves !== undefined) r.approves = patch.approves === true;
+    changed({ op: "settings", key: "lists" });
+    return r;
+  }
+
+  function updateCustomField(db, id, patch) {
+    var fields = db.settings.customFields;
+    var f = fields.filter(function (x) { return x.id === id; })[0];
+    if (!f) throw err("NOT_FOUND", "Custom field '" + id + "' not found");
+    patch = patch || {};
+    var next = { label: f.label, type: f.type || "text", options: (f.options || []).slice() };
+    if (patch.label !== undefined) {
+      next.label = String(patch.label == null ? "" : patch.label).trim();
+      if (!next.label) throw err("REQUIRED", "Custom field label is required");
+      if (fields.some(function (x) { return x !== f && norm(x.label) === norm(next.label); })) throw err("DUPLICATE", "Custom field '" + next.label + "' already exists");
+    }
+    if (patch.type !== undefined) {
+      if (FIELD_TYPES.indexOf(patch.type) < 0) throw err("BAD_TYPE", "Field type must be one of " + FIELD_TYPES.join(", "));
+      next.type = patch.type;
+    }
+    if (patch.options !== undefined) {
+      next.options = (patch.options || []).map(function (o) { return String(o).trim(); }).filter(function (o) { return o; });
+    }
+    f.label = next.label; f.type = next.type; f.options = next.options;
+    changed({ op: "settings", key: "customFields" });
+    return f;
+  }
+
+  // A reviewer's name is also its party's name (the timeline and the TR list use the party).
+  function renameReviewer(db, key, name) {
+    if (REVIEWERS.indexOf(key) < 0) throw err("BAD_REVIEWER", "Reviewer must be A or B");
+    var n = String(name == null ? "" : name).trim();
+    if (!n) throw err("REQUIRED", "Reviewer name is required");
+    var r = db.settings.reviewers[key];
+    r.name = n;
+    var p = get(db, "parties", r.partyId);
+    if (p) p.name = n;
+    changed({ op: "settings", key: "reviewers" });
+  }
+
+  function updateParty(db, id, patch) {
+    var p = get(db, "parties", id);
+    if (!p) throw err("NOT_FOUND", "Party '" + id + "' not found");
+    patch = patch || {};
+    var name = patch.name !== undefined ? String(patch.name == null ? "" : patch.name).trim() : p.name;
+    if (!name) throw err("REQUIRED", "Party name is required");
+    var kind = patch.kind !== undefined ? patch.kind : p.kind;
+    if (PARTY_KINDS.indexOf(kind) < 0) throw err("BAD_VALUE", "Kind must be one of " + PARTY_KINDS.join(", "));
+    if (p.kind === "controller" && kind !== "controller" &&
+      !db.settings.parties.some(function (x) { return x !== p && x.kind === "controller"; })) {
+      throw err("LAST_CONTROLLER", "One party must stay the document controller");
+    }
+    p.name = name;
+    p.kind = kind;
+    REVIEWERS.forEach(function (k) { if (db.settings.reviewers[k].partyId === id) db.settings.reviewers[k].name = name; });
+    changed({ op: "settings", key: "parties" });
+    return p;
+  }
+
   function partyName(db, id) {
     if (!id) return "";
     var p = get(db, "parties", id);
@@ -508,6 +628,15 @@
     setReviewerEnabled: setReviewerEnabled,
     addCustomField: addCustomField,
     removeCustomField: removeCustomField,
+    LISTS: LISTS,
+    PARTY_KINDS: PARTY_KINDS,
+    listUsage: listUsage,
+    addListValue: addListValue,
+    removeListValue: removeListValue,
+    updateReviewResult: updateReviewResult,
+    updateCustomField: updateCustomField,
+    renameReviewer: renameReviewer,
+    updateParty: updateParty,
     partyName: partyName,
     controllerId: controllerId
   };

@@ -307,3 +307,15 @@ test("save creates data/backups when it is missing", async () => {
   const r = await a.save(loaded.db);
   assert.equal(r.backup, "data/backups/data-20261206-140203.js");
 });
+
+test("listBackups: dated backup names, oldest first; none when the folder is missing", async () => {
+  const { E, db, root, c, adapter } = world();
+  ffs.writeText(root, "data/backups/data-20261101-090000.js", "x");
+  ffs.writeText(root, "data/backups/notes.txt", "x");
+  ffs.writeText(root, "data/backups/data-20261001-090000.js", "x");
+  const a = adapter();
+  await a.load();
+  assert.deepStrictEqual(plain(await a.listBackups()), ["data-20261001-090000.js", "data-20261101-090000.js"]);
+  const bare = new E.storage.FileFolderAdapter({ dirHandle: ffs.makeRoot({ "data/data.js": E.serialize.toDataJs(db) }), now: c.now, sessionId: "s2", idb: null });
+  assert.deepStrictEqual(plain(await bare.listBackups()), []);
+});

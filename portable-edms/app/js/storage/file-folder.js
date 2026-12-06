@@ -250,6 +250,13 @@
     return days.length ? days[days.length - 1] : null;
   };
 
+  // Dated backup file names in data/backups, oldest first ([] when the folder is missing).
+  FileFolderAdapter.prototype.listBackups = async function () {
+    var data = await this._dataDir(false), bdir;
+    try { bdir = await data.getDirectoryHandle("backups"); } catch (e) { if (isNotFound(e)) return []; throw e; }
+    return (await listNames(bdir)).filter(function (n) { return BACKUP_NAME.test(n); }).sort();
+  };
+
   // Order: validate, lock still ours, data.js unchanged since load (RF4), backup, write.
   FileFolderAdapter.prototype.save = async function (db) {
     if (!this.dirHandle) throw fail("NOT_CONNECTED", "Not connected to the project folder");
