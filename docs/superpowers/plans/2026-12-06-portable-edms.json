@@ -182,7 +182,7 @@
           "Repeat steps 2-3 in Edge.",
           "Click 'Copy log' in each browser and paste the logs, or report PASS/FAIL per step, to the agent. The agent records them here."
         ],
-        "decisionRule": "If step 1 or 2 fails on the share in both browsers, set WP3.mode to 'download-fallback-primary' before starting WP3.",
+        "decisionRule": "If step 1 or 2 fails on the share in both browsers, set EDMS.config.storageMode = 'download-fallback-primary' in app.js (the runtime knob since WP3; WP3.mode is only a plan field) and add the README's manual 'replace data\\data.js' step (see WP6 notes). No storage code changes are needed.",
         "results": null
       },
       "executionLog": [
@@ -458,7 +458,7 @@
         "Ruling: DownloadAdapter got Node tests (the plan said 'no Node test'), and adapter selection is a concrete function, EDMS.storage.select, with the runtime knob EDMS.config.storageMode. The plan's WP3.mode field is not runtime config. Cost if wrong: none.",
         "Note: data/data.js already equals toDataJs(createEmptyDb('New project')), so step 4 changed nothing. A test now locks this.",
         "Verified in real browsers (headless Chrome 158 over file://): select({}) gives the folder adapter. Reader load of data/data.js and of tests/fixtures/sample-data.js (200 docs) works, the injected <script> tags are removed, and a missing file gives LOAD_FAILED. EDMS.storage.idb set/get round-trips in Chrome 158 and Edge 158 when driven over the DevTools protocol in real time (tools/cdp-eval.js). Under --dump-dom, with --virtual-time-budget or --timeout, IndexedDB never answers, not even a raw indexedDB.open. That is a headless artifact, not a code fault. NOT run: connect(), acquireLock() and save() against a real folder, which need a person to use the picker.",
-        "Finding (tooling): the agent's tool layer turned backslash-u escapes in file content into the literal characters, so the BOM in a regex landed as an invisible U+FEFF. The same had happened in WP1's csv.js and in csv/export tests, whose assertions compared against the same invisible literal and so could not catch its loss. Fixed in 59599fb with String.fromCharCode(0xFEFF) and charCodeAt checks. A scan of app/ and tests/ finds no other invisible characters (the en dash and middle dot in status labels are visible and intended). Future packages: write such characters with String.fromCharCode.",
+        "Finding (tooling): the agent's tool layer turned backslash-u escapes in file content into the literal characters, so the BOM in a regex landed as an invisible U+FEFF. The same had happened in WP1's csv.js and in csv/export tests, whose assertions compared against the same invisible literal and so could not catch its loss. Fixed in 59599fb with String.fromCharCode(0xFEFF) and charCodeAt checks. A scan listing every non-ASCII and control code point in app/, tests/ (except sample-data.js), tools/ and data/data.js finds only visible text: Persian, Latin accented letters in test data, and the en dash and middle dot in status labels. Future packages: write such characters with String.fromCharCode.",
         "Final review: self-review only (no reviewer subagent). The user decides whether that is enough.",
         "Final: minor (deferred): the lock's since is never refreshed during a session, so an editing session longer than 12 h looks stale and can be taken over. The old session then gets LOCK_LOST and nothing is overwritten. A heartbeat field updated on save would fix it.",
         "Final: minor (deferred): there is a window of a few milliseconds between the conflict check and the write. It only matters with two editors, which the lock already prevents.",
@@ -533,7 +533,9 @@
         "From WP3: connect() may use up the click's user activation on a permission prompt. If the user denies re-permission for the remembered folder, the picker may then throw SecurityError: catch it and ask them to click Edit again.",
         "From WP3: the lock holder is {user, machine, since, sessionId}. machine is '' unless you pass opts.machine to select().",
         "From WP3, smoke tests: --dump-dom works for script loading, but IndexedDB calls never complete under it, even a raw indexedDB.open in headless Chrome or Edge 158. For anything that touches IndexedDB (the remembered folder), run node portable-edms/tools/cdp-eval.js <browser.exe> <file-url> \"<expression>\". It drives the page over the DevTools protocol in real time and prints the awaited result as JSON.",
-        "From WP3: the agent's tools turn backslash-u escapes into literal characters. Write a BOM or other invisible characters as String.fromCharCode(...)."
+        "From WP3: the agent's tools turn backslash-u escapes into literal characters. Write a BOM or other invisible characters as String.fromCharCode(...).",
+        "From WP3: tests/storage.test.js pins the repo's data/data.js to toDataJs(createEmptyDb('New project')). An Edit + Save against the repo folder (manual checks, or the user trying it locally) turns the suite red. Test against a copy of the folder, or run git checkout portable-edms/data/data.js afterwards.",
+        "From WP3: scriptLoad deletes window.EDMS_DATA in strict mode. Never declare 'var EDMS_DATA' (or let/const) at the top level of any script: such a binding cannot be deleted, and every reader load would then throw a TypeError."
       ],
       "goal": "A usable read-only register with grouping, filters, as-of and export; edit mode switch working end-to-end.",
       "tasks": [
