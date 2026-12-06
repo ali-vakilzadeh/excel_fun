@@ -132,7 +132,11 @@
       sinceDate = pendingR.map(function (x) { return reviewers[x].sentDate; }).sort()[0];
     } else {
       var needing = R.filter(function (x) { return !(st[x].result !== null && ctx.approves(st[x].result)); });
-      var sentLatest = function (x) { return st[x].sends.some(function (e) { return e.sent.revId === latestRev.id; }); };
+      // An answer to the latest revision proves it was sent, even if no TR out was recorded.
+      var latestOrder = revs.length - 1;
+      var sentLatest = function (x) {
+        return st[x].maxAnswered >= latestOrder || st[x].sends.some(function (e) { return e.sent.revId === latestRev.id; });
+      };
       if (!needing.length || !needing.every(sentLatest)) {
         state = "WITH_CTRL"; ball = "Controller"; stateLabel = "With controller"; sinceDate = latestRev.date;
       } else {

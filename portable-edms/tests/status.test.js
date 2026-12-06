@@ -248,3 +248,16 @@ test("performance: status.all on 10,000 docs x 5 revisions < 1000 ms", () => {
   assert.equal(Object.keys(all).length, 10000);
   assert.ok(ms < 1000, "took " + ms + " ms");
 });
+
+test("answer recorded without an outgoing TR counts as sent (history back-fill)", () => {
+  const w = world();
+  const revA = w.recv("A", "2026-11-01");
+  w.ret("B", revA, "RJ", "2026-11-05");
+  w.ret("A", revA, "AP", "2026-11-05");
+  const s = w.st("2026-11-06");
+  expectState(s, "REVISE", "Originator", "Revise – RJ");
+  assert.equal(s.reviewers.B.pending, false);
+  const revB = w.recv("B", "2026-11-10");
+  expectState(w.st("2026-11-11"), "WITH_CTRL", "Controller");
+  assert.ok(revB);
+});
