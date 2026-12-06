@@ -328,9 +328,24 @@
     {
       "id": "WP2",
       "title": "Status engine, query (filter/group/sort), exports",
-      "status": "todo",
+      "status": "done",
       "sessionBudget": "medium (~50% of a session)",
       "dependsOn": ["WP1"],
+      "executionLog": [
+        "2026-12-06 session: WP2 executed natively on main, test-first throughout. Commits: 5222cc2 T2.1 status engine; 008629f T2.2 query; 3fe74ea T2.3 exports and sample dataset.",
+        "Tests: node --test \"portable-edms/tests/**/*.test.js\" gives 75/75 pass. Every new test file was seen failing (missing module) first. status.all on 10,000 docs x 5 revisions with about 1,000 TRs and 50,000 CRS runs in about 0.7 s, so the exit criterion (< 1 s) is met.",
+        "Ruling: 'pending' is judged by revision order. A reviewer is pending when they were sent a revision that is later than the latest revision they answered. Read literally, the plan's rule ('a sent revId with no comment sheet from x') would keep a reviewer pending forever on an old revision they skipped after answering a newer one. Their document would never close, which breaks the spec's anti-goal that every status must be explainable. All plan scenarios give the same result under both readings, and the test 'answer to a later revision clears an older unanswered one' locks this in. Cost if wrong: an older revision that really is still unanswered stops showing as pending once the reviewer answers a later one.",
+        "Note (kept as the plan says): a reviewer's current result is their last sheet by date, then by revision order. So a sheet for an OLDER revision that arrives later overrides a newer result.",
+        "Ruling: statusResult.reviewers includes both A and B, with 'enabled'; the rules use only the enabled ones. latestPurpose was added from the spec. Cost if wrong: none.",
+        "Ruling: lastEvent same-date ties follow REV < TR_IN < RPL < CRS < TR_OUT, which matches the usual order within one day (receive, then send). Cost if wrong: only the 'last event' shown changes on same-day ties.",
+        "Ruling: a result code that is missing from lists.reviewResult (e.g. removed in Settings) counts as not approving. If no reviewer still needs anything but the document is not closed (unreachable in practice), the state is WITH_CTRL rather than a 'Revise' with no codes. Cost if wrong: none.",
+        "Ruling: IFI documents close on their first revision and ignore any review results afterwards, even RJ (spec: 'distribution is recorded but doesn't affect status'). Cost if wrong: an IFI document someone rejected still shows Closed – IFI.",
+        "Ruling (query): st.state holds the human label (e.g. 'Revise – RJ/AN') and the new key st.code holds the code, for stable filters and grouping. The st.A/st.B cell format is listed in T2.2's produces. Cost if wrong: a label change in the UI.",
+        "Ruling (export, from the WP1 recommendation): every export passes cells through safeCell, which prefixes an apostrophe to text starting with = + - @ tab or CR, but leaves plain numbers like -12 alone. Cost if wrong: such text values show a leading apostrophe in other tools (Excel hides it).",
+        "Test fixes in this session (my own new tests, not the plan's): query test data used 'Piping' for a 'pipe' contains check, and one comparison lacked plain() across vm realms. No production code was changed for them.",
+        "Final review: self-review only (no reviewer subagent). No defects found beyond the rulings above. The user decides whether a self-review is enough.",
+        "Deferred minors: none."
+      ],
       "notesFromEarlierPackages": [
         "From WP1: receiveFromOriginator gives each new revision the TR's date and trInId. Comment sheets and reply sheets carry trId and the TR's date. Use dates, not array order, for 'as of' replay (RF3). A record may also be entered later with an earlier date.",
         "From WP1: commentSheets can exist for a reviewer who is now disabled; status must ignore them (RF5). docClass and targetFinal may be null on imported documents.",
@@ -341,14 +356,13 @@
         {
           "id": "T2.1",
           "title": "Status engine",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/core/status.js", "portable-edms/tests/status.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.model.*", "EDMS.util.daysBetween"],
             "produces": [
               "EDMS.status.of(db, docId, asOf?:'YYYY-MM-DD'=today) -> statusResult (sharedInterfaces.statusResult)",
-              "EDMS.status.all(db, asOf?) -> {[docId]: statusResult}  (builds per-doc indexes once; must handle 10,000 docs × 5 revisions in < 1 s in Node)"
-            ]
+              "EDMS.status.all(db, asOf?) -> {[docId]: statusResult}  (builds per-doc indexes once; must handle 10,000 docs × 5 revisions in < 1 s in Node)", "ADDED in WP2: statusResult.latestPurpose (latest revision's purpose or null), from spec section 7", "ADDED in WP2: statusResult.reviewers always has both A and B; 'enabled' marks the ones the rules use. Disabled reviewers are still computed (result, pending) but ignored for state, ball and closure", "ADDED in WP2: pending(x) = x was sent a revision that is later in revision order than the latest revision x answered. A sheet for a later revision clears an older unanswered one. sentDate/sentTrNumber = the latest such TR; both null when not pending", "ADDED in WP2: CLOSED -> ball '', sinceDate = finalDate, daysWaiting null, stateLabel 'Closed – <targetFinal>' (just 'Closed' when targetFinal is null). IFI documents ignore review results entirely", "ADDED in WP2: lastEvent tie order on the same date is REV < TR_IN < RPL < CRS < TR_OUT (the later one wins); for REV the number is the rev label", "ADDED in WP2: status.of(db, unknownId) -> null"]
           },
           "algorithm": [
             "Consider only records with date <= asOf.",
@@ -375,7 +389,7 @@
         {
           "id": "T2.2",
           "title": "Query: field catalog, rows, filter, sort, group",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/core/query.js", "portable-edms/tests/query.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.status.all", "EDMS.model.partyName", "EDMS.util.naturalCompare"],
@@ -385,8 +399,7 @@
               "EDMS.query.filter(rows, filters:[{key, op:'eq'|'neq'|'contains'|'in'|'empty'|'notEmpty'|'gte'|'lte', value}], search?:string) -> rows (all filters AND; search = case-insensitive contains over all string values)",
               "EDMS.query.sort(rows, key, dir:'asc'|'desc') -> new array (naturalCompare; nulls last)",
               "EDMS.query.group(rows, keys:string[] (max 4, throws 'GROUP_LIMIT' beyond)) -> [{key, value, label, count, children:[...]} | ...] leaf nodes carry rows:[]; blank values label '(blank)' sorted last; values sorted naturalCompare.",
-              "EDMS.query.distinctValues(rows, key) -> string[] (for filter pickers)"
-            ]
+              "EDMS.query.distinctValues(rows, key) -> string[] (for filter pickers)", "ADDED in WP2: catalog key 'st.code' (label 'State code', values AWAIT_ORIG|WITH_CTRL|UNDER_REVIEW|REVISE|CLOSED); 'st.state' holds the human label (stateLabel)", "ADDED in WP2: st.A / st.B cell = result code; 'Pending' while sent and unanswered, or 'Pending (AN)' when an earlier result is still in force; null when never sent. The label is the reviewer's name from settings", "ADDED in WP2: rows(db, asOf) items are {docId, v, st} where st is the full statusResult; empty values are null; st.days is a number; custom values stay strings", "ADDED in WP2: filter eq/neq/in are case-insensitive; gte/lte compare numerically when both sides are numbers, otherwise as text (ISO dates work); blank cells never pass gte/lte/contains; an unknown op throws BAD_OP", "ADDED in WP2: sort is stable and keeps blanks last in both directions; group(rows, []) -> []; EDMS.query.MAX_GROUP = 4"]
           },
           "steps": [
             {"n": 1, "kind": "test", "text": "tests/query.test.js", "code": "fieldCatalog includes 'cf01' label 'Area' and excludes 'st.B' when B disabled.\nfilter eq Area='100' AND contains title 'pipe' returns expected docIds.\ngroup by [cf01, cf02] -> top-level counts sum to rows.length; '(blank)' last; 'U-2' before 'U-10'.\ngroup with 5 keys throws 'GROUP_LIMIT'.\nsort by st.days desc puts null last."},
@@ -399,7 +412,7 @@
         {
           "id": "T2.3",
           "title": "Exports + sample dataset",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/io/export.js", "portable-edms/tests/export.test.js", "portable-edms/tests/fixtures/make-sample.js", "portable-edms/tests/fixtures/sample-data.js"]},
           "interfaces": {
             "consumes": ["EDMS.query.*", "EDMS.csv.stringify", "EDMS.status.all"],
@@ -408,8 +421,7 @@
               "EDMS.exporter.registerFilename(db, asOf) -> '<projectName>_register_<asOf>.csv' (unsafe filename chars replaced by '_')",
               "EDMS.exporter.transmittalsCsv(db) -> string (one row per TR item: TR number, direction, date, from, to, purpose, docNo, rev)",
               "EDMS.exporter.sheetsCsv(db) -> string (one row per CRS and RPL: type, number, date, docNo, rev, reviewer, result, answers)",
-              "tests/fixtures/make-sample.js: node script writing sample-data.js — 200 docs, 6 custom fields (Area, Unit, Discipline, Doc Type, Package, WBS), 2 vendors + designer, mixed states covering every state code; deterministic (seeded PRNG)."
-            ]
+              "tests/fixtures/make-sample.js: node script writing sample-data.js — 200 docs, 6 custom fields (Area, Unit, Discipline, Doc Type, Package, WBS), 2 vendors + designer, mixed states covering every state code; deterministic (seeded PRNG).", "ADDED in WP2: EDMS.exporter.safeCell(v), used by every export: a text cell starting with = + - @ tab or CR gets a leading apostrophe; plain numbers (/^-?\\d+(\\.\\d+)?$/) and number values are left alone", "ADDED in WP2: registerCsv sorts by sortKey first, then stable-sorts by each group key (blank last), so groups are contiguous and in the same order as query.group. A column key missing from the catalog uses the key itself as its header", "ADDED in WP2: transmittalsCsv is sorted by date then number; sheetsCsv is sorted by date, type (CRS before RPL), number; RPL 'Answers' lists answered CRS numbers separated by spaces", "ADDED in WP2: tests/fixtures/sample-data.js (about 400 KB) holds 200 docs, 254 revisions, 659 TRs, 308 CRS and 70 RPL. As of 2026-12-06 there are 25 AWAIT_ORIG, 39 WITH_CTRL, 38 UNDER_REVIEW, 35 REVISE and 63 CLOSED documents, including re-issued and IFI ones. All dates are <= 2026-11-30. Regenerating gives identical bytes (seeded PRNG, counter ids, explicit createdAt)"]
           },
           "steps": [
             {"n": 1, "kind": "test", "text": "tests/export.test.js", "code": "registerCsv with groupKeys ['cf01'] and columns ['docNo','st.state'] -> header 'Area,Doc No,State' after BOM; row count = filtered rows + 1.\nexport respects filters (only Area=100 rows).\nasOf in the past produces that date's states (reuse a status scenario).\nregisterFilename(db with projectName 'P/X: 1','2026-12-06') === 'P_X_ 1_register_2026-12-06.csv'.\ntransmittalsCsv has one line per TR item."},
@@ -490,7 +502,9 @@
       "dependsOn": ["WP2", "WP3"],
       "notesFromEarlierPackages": [
         "From WP1: model.js, numbering.js, actions.js and import.js capture EDMS.util, EDMS.model and EDMS.numbering when they load. index.html must load them in this order: core/ns.js, core/model.js, core/numbering.js, core/actions.js, (core/status.js, core/query.js from WP2), io/csv.js, io/import.js, io/export.js, then storage and ui. A wrong order fails at load time, and no Node test catches it, so the smoke test must check body[data-edms-error].",
-        "From WP1: a batch emits 'db:changed' with {op:'batch'} and no coll or id. The dirty indicator and autosave must react to any 'db:changed', not only to ones that carry coll or id."
+        "From WP1: a batch emits 'db:changed' with {op:'batch'} and no coll or id. The dirty indicator and autosave must react to any 'db:changed', not only to ones that carry coll or id.",
+        "From WP2: for smoke tests use tests/fixtures/sample-data.js (?data=../tests/fixtures/sample-data.js from index.html). It covers all five states, re-issued and IFI documents, and multi-document TRs. Regenerate it with node portable-edms/tests/fixtures/make-sample.js; the output is identical each time.",
+        "From WP2: the Register should build everything from EDMS.query: catalog = fieldCatalog(db), rows(db, asOf) (rows carry the full statusResult in .st for the side panel), then filter, sort and group. Build the export with EDMS.exporter.registerCsv(db, the same view options) and name it with registerFilename(db, asOf). Note that rows() recomputes status.all, so call it once per render, not once per group."
       ],
       "goal": "A usable read-only register with grouping, filters, as-of and export; edit mode switch working end-to-end.",
       "tasks": [
