@@ -203,15 +203,30 @@
     {
       "id": "WP1",
       "title": "Data model, numbering, CSV, MDL import, exports (pure logic)",
-      "status": "todo",
+      "status": "done",
       "sessionBudget": "medium (~50% of a session)",
       "dependsOn": ["WP0"],
+      "executionLog": [
+        "2026-12-06 session: WP1 executed natively on main, with test-first steps for every task. Commits: 3289e8d T1.1 model; f7f9d77 T1.2 numbering and actions; e7be49c T1.3 csv; 6f838fd T1.4 import, plus the model batch index; 22c3ea3 fix for a blank header mapped to a new field.",
+        "Tests: node --test \"portable-edms/tests/**/*.test.js\" gives 48/48 pass. Every test file was seen failing first (missing module) before its implementation was written.",
+        "data/data.js now holds createEmptyDb('New project'), written in the exact data.js format; validateDb reports no errors after a round trip.",
+        "Ruling: actions are atomic through model.batch(db, fn). The batch records each list's length and cuts the lists back if fn throws. The plan asked to 'validate everything first, then write'. Actions still check their input first, so the error codes stay clear, but rollback is what guarantees that nothing is added. Why: an incoming TR and its revisions point at each other (tr.items -> revId, revision.trInId -> tr), so they cannot all be validated before any is written. receiveFromOriginator therefore adds the revisions, then the TR, then sets each revision's trInId. Limit: batch undoes additions only, not updates; actions only add, and import computes everything before writing. Cost if wrong: if a future action updates and then throws, the updated records keep their changes; such actions must check first.",
+        "Ruling: nextNumber scans the numbers of all transmittals, comment sheets and reply sheets, not one collection per key. Why: if the user gives two keys the same pattern (e.g. trIn = trOut = 'TR-{0000}'), they still never collide; with separate patterns the result is identical. It also takes an optional third argument 'reserved', which lists numbers handed out inside the same action that are not saved yet. Cost if wrong: none.",
+        "Ruling: model.add/update also check what the plan left open. Revision rev must be unique per document (case and space-insensitive). TR, CRS and RPL numbers must be unique. A revision's purpose must be in lists.issuePurpose. A comment sheet's result must be in lists.reviewResult. The revIds in TR items and sheets must belong to the given docId. Custom-field labels must be unique, case-insensitive. Why: each prevents data the status engine cannot explain (spec anti-goal). Cost if wrong: an edited list (e.g. a purpose removed in Settings) makes old records fail validateDb. WP5 Settings should refuse to remove list values that are in use.",
+        "Ruling: receiveFromReviewer accepts comment sheets from a reviewer who is switched off; sendToReviewers refuses one (REVIEWER_DISABLED). Why: comments can arrive after B was switched off, and recording them is harmless because status ignores disabled reviewers (RF5). Cost if wrong: one extra check.",
+        "Ruling: import counts a matched row as an update even when nothing changes. It treats a repeated doc number within one file as an error on the later row. It matches Final Status, Class and list-field options case-insensitively and stores the list's own spelling. A header mapped to 'new' whose label already exists as a custom field reuses that field. Cost if wrong: only the numbers in the summary change.",
+        "Performance finding, fixed: a 5000-row import plus re-import took 9.1 s, because every add/update scanned all documents for duplicate doc numbers (O(n^2)). model.batch now keeps a doc-number and id index that is built lazily and maintained by add, update and remove for the length of the batch: 0.4 s. A test now locks this in (< 1.5 s). validateDb on 5000 documents takes about 25 ms. Outside a batch, single add/update calls still scan (fine for UI edits).",
+        "Interface additions beyond the plan (later packages may use them): EDMS.model.batch(db, fn); EDMS.model.controllerId(db) -> first party of kind 'controller' (p_CTRL); EDMS.model.SCHEMA_VERSION, MAX_CUSTOM_FIELDS, FIELD_TYPES; EDMS.numbering.nextNumber(db, key, reserved?) and EDMS.numbering.parsePattern(pattern); EDMS.csv.stringify(rows, {bom, delimiter}). migrate throws code 'SCHEMA_TOO_NEW'. update/remove of a missing id throws 'NOT_FOUND'. model.update merges 'custom' key by key, and a blank value deletes the key. New documents default to title '', originatorId/docClass/targetFinal null, custom {}, createdAt today().",
+        "Error codes used: REQUIRED, BAD_DATE, BAD_REF, DUPLICATE, BAD_RESULT, BAD_PURPOSE, BAD_VALUE, BAD_REVIEWER, REVIEWER_DISABLED, LAST_REVIEWER, FIELD_LIMIT, BAD_TYPE, IN_USE, NOT_FOUND, SCHEMA_TOO_NEW, BAD_PATTERN, BAD_KEY, BAD_ENCODING, BAD_COLLECTION.",
+        "Final review: self-review only (no reviewer subagent). It found one defect, now fixed with a test (22c3ea3): a blank header mapped to 'new' threw an exception instead of being reported. The user decides whether a self-review is enough.",
+        "Note: the plan's WP1 title mentions 'exports', but no WP1 task covers them; exports are T2.3 in WP2. Nothing was skipped."
+      ],
       "goal": "Everything about data shape and CSV in and out, fully unit-tested in Node.",
       "tasks": [
         {
           "id": "T1.1",
           "title": "Model: empty db, validation, CRUD, settings invariants",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/core/model.js", "portable-edms/tests/model.test.js", "portable-edms/data/data.js"]},
           "interfaces": {
             "consumes": ["EDMS.util.*", "EDMS.bus"],
@@ -242,7 +257,7 @@
         {
           "id": "T1.2",
           "title": "Numbering + workflow actions",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/core/numbering.js", "portable-edms/app/js/core/actions.js", "portable-edms/tests/actions.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.model.*"],
@@ -267,7 +282,7 @@
         {
           "id": "T1.3",
           "title": "CSV codec (decode, sniff, parse, stringify)",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/io/csv.js", "portable-edms/tests/csv.test.js", "portable-edms/tests/fixtures/mdl-utf8.csv", "portable-edms/tests/fixtures/mdl-1252-semicolon.csv"]},
           "interfaces": {
             "consumes": [],
@@ -290,7 +305,7 @@
         {
           "id": "T1.4",
           "title": "MDL import (mapping, preview, upsert)",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/io/import.js", "portable-edms/tests/import.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.model.*", "EDMS.csv.parse"],
@@ -319,6 +334,11 @@
       "status": "todo",
       "sessionBudget": "medium (~50% of a session)",
       "dependsOn": ["WP1"],
+      "notesFromEarlierPackages": [
+        "From WP1: receiveFromOriginator gives each new revision the TR's date and trInId. Comment sheets and reply sheets carry trId and the TR's date. Use dates, not array order, for 'as of' replay (RF3). A record may also be entered later with an earlier date.",
+        "From WP1: commentSheets can exist for a reviewer who is now disabled; status must ignore them (RF5). docClass and targetFinal may be null on imported documents.",
+        "Recommendation for T2.3 exports: Excel runs cell values that start with = + - @ as formulas (CSV injection). Prefix such values with an apostrophe or a tab in exports, or record a ruling why not. Use EDMS.csv.stringify(rows) (BOM and CRLF by default)."
+      ],
       "goal": "The derived status and register logic — the heart of the app — fully unit-tested.",
       "tasks": [
         {
@@ -412,6 +432,9 @@
       "status": "todo",
       "sessionBudget": "medium (~40% of a session)",
       "dependsOn": ["WP1", "WP0.feasibilityResult"],
+      "notesFromEarlierPackages": [
+        "From WP1: data/data.js was generated as 'window.EDMS_DATA = ' + JSON.stringify(db, null, 1) + ';\\n'. Git autocrlf checks it out with CRLF, so fromDataJs must accept a trailing ';\\r\\n' as well as ';\\n' and no trailing newline. Always call EDMS.model.migrate() after parsing; it throws code 'SCHEMA_TOO_NEW' for a newer file."
+      ],
       "mode": "fs-access-primary",
       "blockedBy": "WP0.feasibilityResult.results is still null (as of 2026-12-06). Do not start WP3 until the user reports the share test. If step 1 or 2 failed on the share, switch mode to 'download-fallback-primary'.",
       "goal": "Safe persistence behind the adapter interface; readers load without permissions, one editor writes.",
@@ -543,6 +566,12 @@
       "status": "todo",
       "sessionBudget": "large (~70% of a session)",
       "dependsOn": ["WP4"],
+      "notesFromEarlierPackages": [
+        "From WP1 (import wizard, RF1): decode 'auto' tries strict UTF-8 and falls back to windows-1252. A Persian or Arabic file saved by Excel as ANSI (windows-1256) is not detected automatically and will show garbled text, so the wizard needs an encoding dropdown (Auto, UTF-8, windows-1252, windows-1256, UTF-16LE) that re-decodes and re-previews.",
+        "From WP1: the mapping is keyed by header text, so two columns with identical headers share one mapping entry. If a builtin is mapped twice, the import reports 'Two columns are mapped to ...'. The wizard should warn about duplicate headers.",
+        "From WP1 (Settings): model validation requires each revision purpose to be in lists.issuePurpose and each comment-sheet result to be in lists.reviewResult. Settings should refuse to remove a list value that is in use, or validateDb will report the old records.",
+        "From WP1: preview() and apply() return the same summary, {creates, updates, newFields, newParties, errors:[{row, msg}]}. Row 1 is the header; errors on row 1 are fatal (nothing applied)."
+      ],
       "goal": "All data entry the controller needs.",
       "tasks": [
         {
