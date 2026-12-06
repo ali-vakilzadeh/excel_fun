@@ -49,7 +49,7 @@ test("serialize: accepts CRLF, no trailing newline and a BOM", () => {
   const want = plain(db);
   assert.deepStrictEqual(plain(E.serialize.fromDataJs(text.replace(/\n/g, "\r\n"))), want);
   assert.deepStrictEqual(plain(E.serialize.fromDataJs(text.replace(/\n$/, ""))), want);
-  assert.deepStrictEqual(plain(E.serialize.fromDataJs("﻿" + text)), want);
+  assert.deepStrictEqual(plain(E.serialize.fromDataJs(String.fromCharCode(0xFEFF) + text)), want);
 });
 
 test("serialize: anything that is not window.EDMS_DATA = {json}; throws BAD_FILE", () => {

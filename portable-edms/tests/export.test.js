@@ -24,7 +24,7 @@ const parse = (w, s) => plain(w.C.parse(s, ","));
 test("registerCsv: group keys first, catalog labels, pure table with BOM", () => {
   const w = world();
   const s = w.X.registerCsv(w.db, { asOf: "2026-11-10", columns: ["docNo", "st.state", "cf01"], groupKeys: ["cf01"] });
-  assert.ok(s.startsWith("﻿Area,Doc No,State\r\n"));
+  assert.ok(s.startsWith(String.fromCharCode(0xFEFF) + "Area,Doc No,State\r\n"));
   const rows = parse(w, s);
   assert.equal(rows.length, w.db.documents.length + 1);
   assert.deepStrictEqual(rows.slice(1).map(r => r[0] + "|" + r[1]), ["100|D-1", "100|D-3", "200|D-2", "|D-4"]);

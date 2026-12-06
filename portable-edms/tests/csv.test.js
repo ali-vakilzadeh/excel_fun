@@ -64,7 +64,7 @@ test("stringify round-trips through parse", () => {
 
 test("stringify: BOM by default, CRLF, null -> empty, numbers", () => {
   const s = C.stringify([["a", null, undefined, 5], ["b", true, 0, ""]]);
-  assert.ok(s.startsWith("﻿"));
-  assert.equal(s, "﻿a,,,5\r\nb,true,0,\r\n");
+  assert.ok(s.charCodeAt(0) === 0xFEFF);
+  assert.equal(s, String.fromCharCode(0xFEFF) + "a,,,5\r\nb,true,0,\r\n");
   assert.equal(C.stringify([["x;y"]], { bom: false, delimiter: ";" }), '"x;y"\r\n');
 });

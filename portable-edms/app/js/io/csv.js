@@ -98,7 +98,7 @@
     var d = opts.delimiter || ",";
     var out = rows.map(function (r) { return r.map(function (v) { return cell(v, d); }).join(d); }).join("\r\n");
     if (rows.length) out += "\r\n";
-    return (opts.bom === false ? "" : "﻿") + out;
+    return (opts.bom === false ? "" : String.fromCharCode(0xFEFF)) + out;
   }
 
   EDMS.csv = { decode: decode, sniffDelimiter: sniffDelimiter, parse: parse, stringify: stringify };

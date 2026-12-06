@@ -6,8 +6,8 @@
   var EDMS = g.EDMS = g.EDMS || {};
 
   var PREFIX = "window.EDMS_DATA = ";
-  // Optional BOM and whitespace, the assignment, the JSON, one ';', then only whitespace.
-  var SHAPE = /^﻿?\s*window\.EDMS_DATA\s*=\s*([\s\S]*?)\s*;\s*$/;
+  // Whitespace, the assignment, the JSON, one ';', then only whitespace.
+  var SHAPE = /^\s*window\.EDMS_DATA\s*=\s*([\s\S]*?)\s*;\s*$/;
 
   function badFile(message) {
     var e = new Error(message);
@@ -23,6 +23,7 @@
   // SCHEMA_TOO_NEW error must stay distinct from BAD_FILE.
   function fromDataJs(text) {
     if (typeof text !== "string") throw badFile("data.js content is not text");
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // byte order mark
     var m = SHAPE.exec(text);
     if (!m) throw badFile("This is not a PortableEDMS data file (expected 'window.EDMS_DATA = {...};')");
     var db;
