@@ -143,3 +143,12 @@ test("perf: 5000-row import and re-import stay fast", () => {
   const ms = Date.now() - start;
   assert.ok(ms < 1500, "took " + ms + " ms");
 });
+
+test("blank header mapped to 'new' is reported, not thrown", () => {
+  const t = fresh();
+  const table = [["Doc No", " "], ["Q-1", "v"]];
+  const sum = t.I.apply(t.db, table, { "Doc No": "docNo", " ": "new" });
+  assert.equal(sum.errors[0].row, 1);
+  assert.match(sum.errors[0].msg, /no header/);
+  assert.equal(t.db.documents.length, 0);
+});

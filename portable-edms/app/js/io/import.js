@@ -68,6 +68,7 @@
         cols[t] = col;
       } else if (t === "new") {
         var label = cellText(h);
+        if (!label) { fatal.push("Column " + (col + 1) + " has no header, so no field can be created for it"); return; }
         var existing = s.customFields.find(function (f) { return key(f.label) === key(label); });
         if (existing) { customCols.push({ col: col, ref: existing }); return; }
         if (!newByKey[key(label)]) {
