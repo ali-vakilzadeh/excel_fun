@@ -440,20 +440,41 @@
     {
       "id": "WP3",
       "title": "Storage: serialize, FileFolderAdapter (lock, conflict, backups), download fallback",
-      "status": "todo",
+      "status": "done",
       "sessionBudget": "medium (~40% of a session)",
       "dependsOn": ["WP1", "WP0.feasibilityResult"],
+      "executionLog": [
+        "2026-12-06 session: WP3 executed natively on main, test-first. Commits: 83a16ed T3.1 serialize + FileFolderAdapter; c68b849 T3.2 DownloadAdapter + select; 59599fb chore, the BOM written as a code point (see the finding below). The plan-notes commit follows.",
+        "Tests: node --test \"portable-edms/tests/**/*.test.js\" gives 102/102 pass (76 before, plus 22 storage and 4 download). RED was seen for both new files first: 22 failing on the missing storage module, then 4 on the missing download.js.",
+        "Mutation check: disabling the conflict check, the backup pruning, the clearing of a stale EDMS_DATA, or the per-session backup each made a storage test fail.",
+        "Ruling: started WP3 before the share feasibility results, on the user's explicit 'execute wp3' after the blocker was reported. Both adapters are needed either way, and only the default mode depends on the results. Cost if wrong: a one-line mode switch (EDMS.config.storageMode), no rework.",
+        "Ruling: the lock file is {user, machine, since, sessionId}. The spec says {user, machine, since}; the plan says {user, since, sessionId}. A browser cannot read the machine name, so machine comes from opts.machine (default ''). Cost if wrong: the lock-holder dialog cannot name the PC unless WP4 asks for a label.",
+        "Ruling: an unreadable edit.lock counts as stale with an unknown holder, so a damaged lock can be taken over (force). Cost if wrong: almost none; a half-written lock could be taken over early.",
+        "Ruling (added, not in the plan): save rejects LOCK_LOST when another session holds the lock. After a stale take-over, the old session can no longer write, even before the new editor saves. A missing lock file does not block saving. Cost if wrong: an editor whose lock was taken has to re-acquire it or use 'Download my version'.",
+        "Ruling: save validates first (validateDb, which was in consumes) and rejects INVALID with err.errors, writing nothing; the DownloadAdapter does the same. A refused save is better than a broken data.js on the share. Cost if wrong: a too-strict validation rule blocks saving, and WP4 must show err.errors.",
+        "Ruling: save before load rejects NOT_LOADED (there is no baseline lastModified, so the conflict check could not work). If data.js was deleted since load, that counts as CONFLICT. Cost if wrong: none.",
+        "Ruling: the backup is mandatory. If the backup write fails, the save fails and data.js is untouched (fail closed). Cost if wrong: a share where data/backups cannot be written blocks saving; the error says why.",
+        "Ruling: two backups in the same second share a name, and the second overwrites the first (there is only one editor). Not handled. Cost if wrong: one backup of that second is lost.",
+        "Ruling: DownloadAdapter got Node tests (the plan said 'no Node test'), and adapter selection is a concrete function, EDMS.storage.select, with the runtime knob EDMS.config.storageMode. The plan's WP3.mode field is not runtime config. Cost if wrong: none.",
+        "Note: data/data.js already equals toDataJs(createEmptyDb('New project')), so step 4 changed nothing. A test now locks this.",
+        "Verified in real browsers (headless Chrome 158 over file://): select({}) gives the folder adapter. Reader load of data/data.js and of tests/fixtures/sample-data.js (200 docs) works, the injected <script> tags are removed, and a missing file gives LOAD_FAILED. EDMS.storage.idb set/get round-trips in Chrome 158 and Edge 158 when driven over the DevTools protocol in real time (tools/cdp-eval.js). Under --dump-dom, with --virtual-time-budget or --timeout, IndexedDB never answers, not even a raw indexedDB.open. That is a headless artifact, not a code fault. NOT run: connect(), acquireLock() and save() against a real folder, which need a person to use the picker.",
+        "Finding (tooling): the agent's tool layer turned backslash-u escapes in file content into the literal characters, so the BOM in a regex landed as an invisible U+FEFF. The same had happened in WP1's csv.js and in csv/export tests, whose assertions compared against the same invisible literal and so could not catch its loss. Fixed in 59599fb with String.fromCharCode(0xFEFF) and charCodeAt checks. A scan of app/ and tests/ finds no other invisible characters (the en dash and middle dot in status labels are visible and intended). Future packages: write such characters with String.fromCharCode.",
+        "Final review: self-review only (no reviewer subagent). The user decides whether that is enough.",
+        "Final: minor (deferred): the lock's since is never refreshed during a session, so an editing session longer than 12 h looks stale and can be taken over. The old session then gets LOCK_LOST and nothing is overwritten. A heartbeat field updated on save would fix it.",
+        "Final: minor (deferred): there is a window of a few milliseconds between the conflict check and the write. It only matters with two editors, which the lock already prevents.",
+        "Recommendation (for the share): see WP6 notes. Confirm on the real share that two saves in a row do not report CONFLICT."
+      ],
       "notesFromEarlierPackages": [
         "From WP1: data/data.js was generated as 'window.EDMS_DATA = ' + JSON.stringify(db, null, 1) + ';\\n'. Git autocrlf checks it out with CRLF, so fromDataJs must accept a trailing ';\\r\\n' as well as ';\\n' and no trailing newline. Always call EDMS.model.migrate() after parsing; it throws code 'SCHEMA_TOO_NEW' for a newer file."
       ],
       "mode": "fs-access-primary",
-      "blockedBy": "WP0.feasibilityResult.results is still null (as of 2026-12-06). Do not start WP3 until the user reports the share test. If step 1 or 2 failed on the share, switch mode to 'download-fallback-primary'.",
+      "blockedBy": "Started 2026-12-06 on the user's explicit instruction before the share results arrived (see the first Ruling in executionLog). Mode stays 'fs-access-primary'. If steps 1-2 fail on the share, set EDMS.config.storageMode = 'download-fallback-primary' (WP4 wires this knob); no storage code changes are needed.",
       "goal": "Safe persistence behind the adapter interface; readers load without permissions, one editor writes.",
       "tasks": [
         {
           "id": "T3.1",
           "title": "Serialize + FileFolderAdapter",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/storage/serialize.js", "portable-edms/app/js/storage/file-folder.js", "portable-edms/tests/helpers/fake-fs.js", "portable-edms/tests/storage.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.model.migrate", "EDMS.model.validateDb", "EDMS.util.*"],
@@ -465,8 +486,7 @@
               "acquireLock({user, force}): reads data/edit.lock JSON {user, since, sessionId}; if present with other sessionId and age < 12 h and !force -> {ok:false, holder, stale:false}; age >= 12 h -> {ok:false, holder, stale:true}; otherwise write own lock -> {ok:true}.",
               "save(db): (1) getFile().lastModified !== recorded -> reject 'CONFLICT' (RF4); (2) backup when no backup made this session or newest backup in data/backups is not from today: copy current data.js to data/backups/data-YYYYMMDD-HHMMSS.js, then delete oldest beyond 30; (3) write toDataJs(db) via createWritable; (4) record new lastModified; resolve {savedAt, backup}.",
               "releaseLock(): delete edit.lock only if its sessionId is ours.",
-              "EDMS.storage.idb: tiny promise wrapper getHandle()/setHandle(h) (browser only; skipped in Node)."
-            ]
+              "EDMS.storage.idb: tiny promise wrapper getHandle()/setHandle(h) (browser only; skipped in Node).", "ADDED in WP3: fromDataJs only parses. It strips a leading byte order mark and accepts ';\\n', ';\\r\\n', a bare ';' and trailing whitespace. It does NOT migrate: load() calls EDMS.model.migrate, so SCHEMA_TOO_NEW keeps its own code", "ADDED in WP3: FileFolderAdapter opts also take pickDirectory (default showDirectoryPicker({id:'portable-edms', mode:'readwrite'})), idb (default EDMS.storage.idb; null turns it off), dataUrl (default 'data/data.js') and machine (default ''). adapter.kind = 'folder'; adapter.sessionId; canWrite is a getter, true once a folder handle is set", "ADDED in WP3: error codes. BAD_FILE, SCHEMA_TOO_NEW, LOAD_FAILED (the reader script did not define EDMS_DATA, or data.js is missing), NO_FS_ACCESS, WRONG_FOLDER, NOT_CONNECTED, NOT_LOADED, INVALID (err.errors = validateDb list), LOCK_LOST (err.holder), CONFLICT. A cancelled picker rejects with the browser's own AbortError (err.name 'AbortError', no code)", "ADDED in WP3: data/edit.lock is JSON {user, machine, since (ISO time), sessionId}. A refusal's holder has the same four fields. An unreadable lock gives holder fields null and stale:true. A re-acquire by the same session keeps the original since", "ADDED in WP3: save order is validateDb (INVALID), then the lock is held by another session (LOCK_LOST), then data.js is missing or its lastModified changed (CONFLICT), then the backup, then pruning, then the write, then lastModified is recorded from getFile() after close. Nothing is written on any refusal. The backup is made on this adapter's first save, or when the newest dated backup in the folder is not from today's local date. Pruning keeps the newest 30 names matching data-YYYYMMDD-HHMMSS.js and leaves other files alone. If the backup cannot be written, the save fails. Resolves {savedAt: now().toISOString(), backup: 'data/backups/data-...js' | null}", "ADDED in WP3: EDMS.storage.scriptLoad(inject, url, now) is the shared reader load. It deletes window.EDMS_DATA before injecting and after reading, so stale data is never returned, and it removes the injected <script>. Constants: EDMS.storage.STALE_LOCK_MS (12 h), EDMS.storage.KEEP_BACKUPS (30)", "ADDED in WP3: test helpers. tests/helpers/load.js exports loadWithContext(files) -> {EDMS, ctx}; tests/helpers/fake-fs.js exports FakeDir, makeRoot, readText, writeText, exists, list, remove, touchExternal (lastModified only goes up; missing entries throw NotFoundError)"]
           },
           "steps": [
             {"n": 1, "kind": "code", "text": "tests/helpers/fake-fs.js: FakeDir with getDirectoryHandle(name,{create}), getFileHandle(name,{create}), removeEntry(name), values() async iterator; FakeFile handle getFile() -> {text(), lastModified}, createWritable() -> {write(str), close()} bumping lastModified. Helper touchExternal(path) simulates another editor's write."},
@@ -480,11 +500,11 @@
         {
           "id": "T3.2",
           "title": "Download fallback adapter",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/storage/download.js"]},
           "interfaces": {
             "consumes": ["EDMS.serialize.toDataJs"],
-            "produces": ["EDMS.storage.DownloadAdapter(): canWrite=true; connect() no-op; acquireLock -> {ok:true}; save(db) -> triggers download of 'data.js' via Blob + <a download>, resolves {savedAt, backup:null}; load() same as FileFolderAdapter reader load. Chosen automatically when typeof showDirectoryPicker !== 'function' or WP3.mode === 'download-fallback-primary'."]
+            "produces": ["EDMS.storage.DownloadAdapter(): canWrite=true; connect() no-op; acquireLock -> {ok:true}; save(db) -> triggers download of 'data.js' via Blob + <a download>, resolves {savedAt, backup:null}; load() same as FileFolderAdapter reader load. Chosen automatically when typeof showDirectoryPicker !== 'function' or WP3.mode === 'download-fallback-primary'.", "ADDED in WP3: EDMS.storage.select(opts) -> adapter. The mode is opts.mode || EDMS.config.storageMode || 'fs-access-primary'; an unknown mode throws BAD_MODE. It returns a DownloadAdapter when the mode is 'download-fallback-primary' or showDirectoryPicker is missing (opts.hasPicker overrides that check), otherwise a FileFolderAdapter. Other opts pass through. EDMS.storage.MODES lists the modes", "ADDED in WP3: DownloadAdapter.kind = 'download'. Its opts are download(filename, text) (default Blob + <a download>, object URL revoked after the click), injectScript, now and dataUrl. save() refuses an invalid db with INVALID, like the folder adapter. Node tests are in tests/download.test.js", "ADDED in WP3: tools/cdp-eval.js <browser.exe> <file-url> <expression> runs an expression in a headless page over the DevTools protocol and prints the JSON result (for checks that need IndexedDB, see the WP4 notes)"]
           },
           "steps": [
             {"n": 1, "kind": "code", "text": "Implement download.js (DOM file; no Node test)."},
@@ -506,7 +526,14 @@
         "From WP1: model.js, numbering.js, actions.js and import.js capture EDMS.util, EDMS.model and EDMS.numbering when they load. index.html must load them in this order: core/ns.js, core/model.js, core/numbering.js, core/actions.js, (core/status.js, core/query.js from WP2), io/csv.js, io/import.js, io/export.js, then storage and ui. A wrong order fails at load time, and no Node test catches it, so the smoke test must check body[data-edms-error].",
         "From WP1: a batch emits 'db:changed' with {op:'batch'} and no coll or id. The dirty indicator and autosave must react to any 'db:changed', not only to ones that carry coll or id.",
         "From WP2: for smoke tests use tests/fixtures/sample-data.js (index.html?data=tests/fixtures/sample-data.js; T4.1 should define ?data= paths as relative to index.html). It covers all five states, re-issued and IFI documents, and multi-document TRs. Regenerate it with node portable-edms/tests/fixtures/make-sample.js; the output is identical each time.",
-        "From WP2: the Register should build everything from EDMS.query: catalog = fieldCatalog(db), rows(db, asOf) (rows carry the full statusResult in .st for the side panel), then filter, sort and group. Build the export with EDMS.exporter.registerCsv(db, the same view options) and name it with registerFilename(db, asOf). Note that rows() recomputes status.all, so call it once per render, not once per group."
+        "From WP2: the Register should build everything from EDMS.query: catalog = fieldCatalog(db), rows(db, asOf) (rows carry the full statusResult in .st for the side panel), then filter, sort and group. Build the export with EDMS.exporter.registerCsv(db, the same view options) and name it with registerFilename(db, asOf). Note that rows() recomputes status.all, so call it once per render, not once per group.",
+        "From WP3: script tags storage/serialize.js, storage/file-folder.js and storage/download.js, in that order, after io/*. Create the adapter with EDMS.storage.select({dataUrl}), where dataUrl comes from ?data=... (default 'data/data.js'). Set EDMS.config = {storageMode: 'fs-access-primary'} in exactly one place (app.js). This is the knob the share feasibility result decides.",
+        "From WP3: after connect() succeeds, call adapter.load() again. It now reads through the folder handle and records lastModified; a save before that rejects NOT_LOADED. Do the same after Reload. The plan's 'reload data from file handle' step is this load().",
+        "From WP3: show these errors in the UI.\n- CONFLICT and LOCK_LOST: the conflict banner (Reload / Download my version). For LOCK_LOST, say err.holder.user has taken over.\n- INVALID: list err.errors.\n- WRONG_FOLDER: 'pick the folder that contains data\\data.js'.\n- AbortError (picker cancelled, err.name): stay silent.\n- NO_FS_ACCESS: offer the download mode.\n- SCHEMA_TOO_NEW: 'made by a newer version'.\n- BAD_FILE and LOAD_FAILED: show the message and keep the current data.",
+        "From WP3: connect() may use up the click's user activation on a permission prompt. If the user denies re-permission for the remembered folder, the picker may then throw SecurityError: catch it and ask them to click Edit again.",
+        "From WP3: the lock holder is {user, machine, since, sessionId}. machine is '' unless you pass opts.machine to select().",
+        "From WP3, smoke tests: --dump-dom works for script loading, but IndexedDB calls never complete under it, even a raw indexedDB.open in headless Chrome or Edge 158. For anything that touches IndexedDB (the remembered folder), run node portable-edms/tools/cdp-eval.js <browser.exe> <file-url> \"<expression>\". It drives the page over the DevTools protocol in real time and prints the awaited result as JSON.",
+        "From WP3: the agent's tools turn backslash-u escapes into literal characters. Write a BOM or other invisible characters as String.fromCharCode(...)."
       ],
       "goal": "A usable read-only register with grouping, filters, as-of and export; edit mode switch working end-to-end.",
       "tasks": [
@@ -655,6 +682,10 @@
       "status": "todo",
       "sessionBudget": "small (~30% of a session)",
       "dependsOn": ["WP5"],
+      "notesFromEarlierPackages": [
+        "From WP3: the editor path (connect, lock, save, backups) was only tested against an in-memory fake and has NOT been run against a real folder. T6.2 must include, on the real share in Chrome and Edge: Edit (pick the folder), save twice in a row (the second save must NOT report a conflict), a backup appears in data\\backups on the first save, and a second PC opening Edit sees the lock holder. If two saves in a row report CONFLICT, the share reports lastModified unreliably, and the conflict check needs a content comparison instead.",
+        "From WP3: if the share test fails steps 1-2, set EDMS.config.storageMode = 'download-fallback-primary' in app.js; the README must then describe the manual 'replace data\\data.js' step."
+      ],
       "goal": "Ready for daily use; upgrade path to option B documented.",
       "tasks": [
         {
