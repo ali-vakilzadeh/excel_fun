@@ -122,7 +122,8 @@ window.EDMS_DATA = {
     "type": "text",
     "options": []
    }
-  ]
+  ],
+  "views": []
  },
  "documents": [
   {

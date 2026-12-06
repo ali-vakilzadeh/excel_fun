@@ -70,7 +70,8 @@ window.EDMS_DATA = {
    "crs": "CRS-{0000}",
    "rpl": "RPL-{0000}"
   },
-  "customFields": []
+  "customFields": [],
+  "views": []
  },
  "documents": [],
  "revisions": [],

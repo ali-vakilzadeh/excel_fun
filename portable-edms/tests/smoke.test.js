@@ -61,3 +61,30 @@ test("smoke: ?data= with an absolute or scheme path is refused", { skip }, () =>
   assert.ok(html.includes("Invalid data path"));
 });
 
+
+// ---- register ---------------------------------------------------------------------
+function regCount(html) {
+  const m = /id="reg-count"[^>]*data-count="(\d+)"/.exec(html) || /data-count="(\d+)"[^>]*id="reg-count"/.exec(html);
+  assert.ok(m, "no register count in the page");
+  return Number(m[1]);
+}
+
+test("smoke: register groups by two fields and shows the total", { skip }, () => {
+  const html = dump(SAMPLE + "&tab=register&group=cf01,cf03");
+  ready(html);
+  assert.ok(html.includes('class="grp-row"'), "group rows rendered");
+  assert.ok(html.includes("200 documents"));
+  assert.equal(regCount(html), 200);
+  assert.equal((html.match(/class="doc-row"/g) || []).length, 200, "groups under 500 rows start expanded");
+});
+
+test("smoke: a URL filter gives the same count as EDMS.query in Node", { skip }, () => {
+  const html = dump(SAMPLE + "&tab=register&filter=cf01:eq:100");
+  ready(html);
+  const E = load(["core/ns.js", "core/model.js", "core/status.js", "core/query.js"]);
+  const db = sampleDb();
+  const want = E.query.filter(E.query.rows(db, E.util.today()), [{ key: "cf01", op: "eq", value: "100" }]).length;
+  assert.ok(want > 0 && want < 200);
+  assert.equal(regCount(html), want);
+  assert.equal((html.match(/class="doc-row"/g) || []).length, want);
+});

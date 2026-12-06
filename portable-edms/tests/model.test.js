@@ -165,3 +165,15 @@ test("batch keeps docNo/id lookups correct across add, update, rollback", () => 
   M.add(db, "documents", { docNo: "K-9" });
   assert.equal(db.documents.length, 4);
 });
+
+test("settings.views: empty in a new db, filled in by migrate, kept when present", () => {
+  const { M, db } = fresh();
+  assert.deepStrictEqual(plain(db.settings.views), []);
+  const old = M.createEmptyDb("Old");
+  delete old.settings.views;
+  assert.deepStrictEqual(plain(M.migrate(old).settings.views), []);
+  const kept = M.createEmptyDb("Kept");
+  kept.settings.views = [{ name: "By area", groupKeys: ["cf01"], filters: [], columns: ["docNo"] }];
+  assert.equal(M.migrate(kept).settings.views[0].name, "By area");
+  assert.deepStrictEqual(plain(M.validateDb(kept)), []);
+});

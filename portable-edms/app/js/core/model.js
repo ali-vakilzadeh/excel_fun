@@ -44,7 +44,8 @@
         ]
       },
       numbering: { trIn: "TR-IN-{0000}", trOut: "TR-OUT-{0000}", crs: "CRS-{0000}", rpl: "RPL-{0000}" },
-      customFields: []
+      customFields: [],
+      views: []   // saved register views [{name, groupKeys, filters, columns}]
     };
   }
 
@@ -78,6 +79,7 @@
     s.numbering = s.numbering || {};
     Object.keys(d.numbering).forEach(function (k) { if (!s.numbering[k]) s.numbering[k] = d.numbering[k]; });
     if (!Array.isArray(s.customFields)) s.customFields = [];
+    if (!Array.isArray(s.views)) s.views = [];
     DATA_COLLECTIONS.forEach(function (c) { if (!Array.isArray(db[c])) db[c] = []; });
     db.documents.forEach(function (doc) { if (!doc.custom || typeof doc.custom !== "object") doc.custom = {}; });
     return db;
