@@ -1,0 +1,3 @@
+data/backups/*.js
+data/edit.lock
+data/fs-test.js
