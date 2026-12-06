@@ -125,6 +125,7 @@
 
   function refreshView() {
     refreshTimer = null;
+    renderHeader();   // the project name may have changed
     if (!current || !st().db) return;
     if (current.editOnly && st().mode !== "edit") { showTab("register"); return; }
     if (current.refresh) current.refresh($("view"));
