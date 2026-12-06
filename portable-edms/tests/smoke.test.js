@@ -88,3 +88,22 @@ test("smoke: a URL filter gives the same count as EDMS.query in Node", { skip },
   assert.equal(regCount(html), want);
   assert.equal((html.match(/class="doc-row"/g) || []).length, want);
 });
+
+// ---- document panel -------------------------------------------------------------------
+test("smoke: ?doc= opens the panel with every history entry of that document", { skip }, () => {
+  const db = sampleDb();
+  // Count straight from the data: revisions, transmittal items, comment and reply sheets.
+  const count = (d) => db.revisions.filter((r) => r.docId === d.id).length +
+    db.transmittals.reduce((n, t) => n + (t.items || []).filter((it) => it.docId === d.id).length, 0) +
+    db.commentSheets.filter((c) => c.docId === d.id).length + db.replySheets.filter((c) => c.docId === d.id).length;
+  const doc = db.documents.slice().sort((a, b) => count(b) - count(a))[0];
+  const want = count(doc);
+  assert.ok(want > 5);
+  const html = dump(SAMPLE + "&doc=" + encodeURIComponent(doc.docNo));
+  ready(html);
+  const m = /<ol class="timeline" data-count="(\d+)"/.exec(html);
+  assert.ok(m, "timeline rendered");
+  assert.equal(Number(m[1]), want);
+  assert.equal((html.match(/class="tl-event[^"]*" data-type=/g) || []).length, want);
+  assert.ok(html.includes("<h2>" + doc.docNo + "</h2>"));
+});
