@@ -12,10 +12,12 @@ automatically detecting **table-like arrays** (arrays of objects) and rendering 
 
 - **RegEdit-style tree view** — keys only on the left, values on the right; expand/collapse, keyboard navigation.
 - **Automatic table detection** — arrays of objects with shared keys render as editable grids instead of nested nodes.
-- **Inline editing** — edit scalars, rename keys, add/delete keys and rows directly in the right pane.
+- **Inline editing** — edit scalars, rename keys, add/delete keys, rows and table columns directly in the right pane.
+- **New / Insert** — start a blank document (object or array root) with **New**, and use **Insert** to add a key, object, array, or table (you name the columns) into the selected node.
 - **Key/value search** — filter the tree to matching keys or values; step through hits with the expanded search panel.
 - **Type switching** — convert a value between string, number, boolean, and null without losing your place.
 - **Validation on load and save** — precise line/column error reporting for broken JSON.
+- **Validate button** — shows a green ✔ when the document is clean; otherwise it jumps to the first problem (unsafe key, invalid number, or a field you typed that could not be applied) and highlights it.
 - **Portable** — one folder, no build step, no server. Works on GitHub Pages *and* when opened directly from disk (`file://`).
 - **Zero dependencies** — plain HTML, CSS, and JavaScript. No frameworks, no bundler, no CDN.
 - **Privacy-first** — no network requests, no analytics, no cookies. Nothing is uploaded anywhere.

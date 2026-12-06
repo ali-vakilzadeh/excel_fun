@@ -17,7 +17,11 @@
   function ensureContainer() {
     if (containerEl && document.body.contains(containerEl)) return containerEl;
     containerEl = document.getElementById("toast-container");
-    if (!containerEl) {
+    if (containerEl) {
+      // The class carries the fixed positioning; without it toasts render
+      // off-screen below the app and are never seen.
+      containerEl.classList.add("jte-toast-container");
+    } else {
       containerEl = document.createElement("div");
       containerEl.id = "toast-container";
       containerEl.className = "jte-toast-container";
@@ -42,7 +46,7 @@
     var host = ensureContainer();
 
     // Cap visible toasts: dismiss oldest if over budget.
-    var existing = host.querySelectorAll(".jte-toast");
+    var existing = host.querySelectorAll(".jte-toast:not(.jte-toast-leaving)");
     if (existing.length >= MAX_VISIBLE) {
       dismissEl(existing[0]);
     }
@@ -80,16 +84,16 @@
       timer = setTimeout(function () { dismissEl(el); }, timeout);
     }
 
-    function dismiss() { dismissEl(el); }
+    // Called by dismissEl to stop the auto-dismiss timer. It must not call
+    // dismissEl itself, or the two recurse until the stack overflows.
     el.__jteDismiss = function () {
-      if (timer) clearTimeout(timer);
-      dismiss();
+      if (timer) { clearTimeout(timer); timer = null; }
     };
-    return dismiss;
+    return function dismiss() { dismissEl(el); };
   }
 
   function dismissEl(el) {
-    if (!el || !el.parentNode) return;
+    if (!el || !el.parentNode || el.classList.contains("jte-toast-leaving")) return;
     if (el.__jteDismiss) el.__jteDismiss();
     el.classList.remove("jte-toast-visible");
     el.classList.add("jte-toast-leaving");

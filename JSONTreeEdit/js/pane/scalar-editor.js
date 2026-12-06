@@ -35,7 +35,9 @@
       { v: "string", label: "string" },
       { v: "number", label: "number" },
       { v: "boolean", label: "boolean" },
-      { v: "null", label: "null" }
+      { v: "null", label: "null" },
+      { v: "object", label: "object { }" },
+      { v: "array", label: "array [ ]" }
     ].forEach(function (opt) {
       var o = document.createElement("option");
       o.value = opt.v;
@@ -150,7 +152,18 @@
     typeSel.addEventListener("change", function () {
       var next = typeSel.value;
 
-      // Coerce the current value to the new type.
+      if (next === "object" || next === "array") {
+        // Becomes a container: the detail view re-routes to the object view.
+        if (current !== null && current !== "" &&
+            !global.confirm("Replace the current value with an empty " + next + "?")) {
+          typeSel.value = type;
+          return;
+        }
+        onChange(path, next === "object" ? {} : []);
+        return;
+      }
+
+      // Coerce the current value to the new scalar type.
       var coerced;
       if (next === "null") coerced = null;
       else if (next === "boolean") coerced = current === true || current === "true";

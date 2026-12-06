@@ -60,12 +60,24 @@
     count.textContent = verdict.rowCount + " row(s) × " + columns.length + " column(s)";
     header.appendChild(count);
 
+    var headerActions = document.createElement("span");
+    headerActions.className = "jte-header-actions";
+
+    var addColBtn = document.createElement("button");
+    addColBtn.type = "button";
+    addColBtn.className = "jte-btn jte-btn-small";
+    addColBtn.textContent = "+ Add column";
+    addColBtn.addEventListener("click", addColumn);
+    headerActions.appendChild(addColBtn);
+
     var addBtn = document.createElement("button");
     addBtn.type = "button";
     addBtn.className = "jte-btn jte-btn-small";
     addBtn.textContent = "+ Add row";
     addBtn.addEventListener("click", addRow);
-    header.appendChild(addBtn);
+    headerActions.appendChild(addBtn);
+
+    header.appendChild(headerActions);
 
     host.appendChild(header);
 
@@ -87,8 +99,19 @@
     var ths = [];
     columns.forEach(function (col) {
       var th = document.createElement("th");
-      th.textContent = col;
       th.title = col;
+      var name = document.createElement("span");
+      name.className = "jte-col-name";
+      name.textContent = col;
+      th.appendChild(name);
+      var delCol = document.createElement("button");
+      delCol.type = "button";
+      delCol.className = "jte-col-delete";
+      delCol.title = "Delete column \"" + col + "\"";
+      delCol.setAttribute("aria-label", "Delete column " + col);
+      delCol.textContent = "✕"; // ✕
+      delCol.addEventListener("click", function () { deleteColumn(col); });
+      th.appendChild(delCol);
       var grip = document.createElement("span");
       grip.className = "jte-col-grip";
       th.appendChild(grip);
@@ -234,6 +257,26 @@
       var blank = {};
       columns.forEach(function (c) { blank[c] = ""; });
       JTE.Path.insertByPath(JTE.State.root, basePath, null, blank);
+      JTE.State.notifyChange(basePath, { replace: true });
+    }
+
+    function addColumn() {
+      var base = "column", name = base, i = 1;
+      while (columns.indexOf(name) !== -1) name = base + i++;
+      var raw = global.prompt("Name of the new column:", name);
+      if (raw === null) return;
+      var col = raw.trim();
+      if (!col) { JTE.Toast.error("Column name cannot be empty."); return; }
+      if (columns.indexOf(col) !== -1) { JTE.Toast.error("Column \"" + col + "\" already exists."); return; }
+      var res = JTE.TableEdit.addColumn(JTE.State.root, basePath, col, "");
+      if (!res.ok) { JTE.Toast.error("Could not add column: " + res.reason); return; }
+      JTE.State.notifyChange(basePath, { replace: true });
+    }
+
+    function deleteColumn(col) {
+      if (!global.confirm("Delete column \"" + col + "\" from every row?")) return;
+      var res = JTE.TableEdit.deleteColumn(JTE.State.root, basePath, col);
+      if (!res.ok) { JTE.Toast.error("Could not delete column: " + res.reason); return; }
       JTE.State.notifyChange(basePath, { replace: true });
     }
 

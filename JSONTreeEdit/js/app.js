@@ -13,7 +13,7 @@
     "TreeView", "DetailView",
     "ScalarEditor", "ObjectView",
     "TableDetect", "TableView", "TableEdit",
-    "Toolbar", "Splitter", "Toast"
+    "Commands", "Toolbar", "Splitter", "Toast"
   ];
   var OPTIONAL = ["SearchBar"];
 
@@ -187,11 +187,7 @@
     // 4. Mount the toolbar (owns file input, drop zone, quick search).
     var toolbarHandle = JTE.Toolbar.mount(toolbarHost, {
       onSave: function () { JTE.Saver.save(); },
-      onValidate: function () {
-        var res = JTE.Validator.inspect(JTE.State.root);
-        if (res.ok) JTE.Toast.success("Document is valid.");
-        else JTE.Toast.warn(res.problems.join(" "), 6000);
-      },
+      onValidate: function () { return JTE.Commands.validate(); },
       onSearch: function (q) {
         // The toolbar's own input already calls TreeView.applyFilter;
         // we only mirror the query into State so search:changed fires.

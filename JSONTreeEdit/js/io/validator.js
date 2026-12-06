@@ -66,11 +66,29 @@
    * them, because some users legitimately edit such data. Path utilities
    * already refuse to traverse into them, so the editor stays safe.
    */
+  function pathText(p) {
+    return JTE.Path ? JTE.Path.toString(p) : JSON.stringify(p);
+  }
+
+  /**
+   * Returns { ok, problems: [string], issues: [{ message, path, key }] }.
+   * Each issue points at the container that holds the offending entry
+   * (`path`) and the entry's key within it (`key`), so the UI can navigate
+   * to the container and highlight that row.
+   */
   function inspect(value) {
     var problems = [];
+    var issues = [];
     var unsafe = [];
-    var depth = 0;
     var MAX_DEPTH = 1000;
+
+    function addIssue(message, path) {
+      issues.push({
+        message: message,
+        path: path.slice(0, -1),
+        key: path.length ? path[path.length - 1] : null
+      });
+    }
 
     // Iterative walk to avoid stack overflow on pathological input.
     // Each frame: { node, path, depth }
@@ -80,9 +98,23 @@
       var frame = stack.pop();
       var node = frame.node;
       if (frame.depth > MAX_DEPTH) {
-        problems.push("Maximum nesting depth (" + MAX_DEPTH + ") exceeded at " +
-          JTE.Path ? JTE.Path.toString(frame.path) : "<path>");
+        var depthMsg = "Maximum nesting depth (" + MAX_DEPTH + ") exceeded at " + pathText(frame.path) + ".";
+        problems.push(depthMsg);
+        addIssue(depthMsg, frame.path);
         break;
+      }
+      if (typeof node === "number" && !isFinite(node)) {
+        var numMsg = "Invalid number " + String(node) + " at " + pathText(frame.path) +
+          " (JSON has no NaN/Infinity; it would be saved as null).";
+        problems.push(numMsg);
+        addIssue(numMsg, frame.path);
+        continue;
+      }
+      if (node === undefined || typeof node === "function" || typeof node === "symbol") {
+        var typeMsg = "Value at " + pathText(frame.path) + " is not a JSON type (" + typeof node + ").";
+        problems.push(typeMsg);
+        addIssue(typeMsg, frame.path);
+        continue;
       }
       if (node === null || typeof node !== "object") continue;
 
@@ -95,7 +127,10 @@
         for (var k = keys.length - 1; k >= 0; k--) {
           var key = keys[k];
           if (UNSAFE_KEYS[key]) {
-            unsafe.push(frame.path.concat([key]));
+            var up = frame.path.concat([key]);
+            unsafe.push(up);
+            addIssue("Unsafe key " + JSON.stringify(key) + " at " + pathText(up) +
+              ". It is preserved on save but cannot be edited.", up);
             continue; // do not traverse into unsafe keys
           }
           stack.push({ node: node[key], path: frame.path.concat([key]), depth: frame.depth + 1 });
@@ -104,9 +139,7 @@
     }
 
     if (unsafe.length) {
-      var sample = unsafe.slice(0, 5).map(function (p) {
-        return JTE.Path ? JTE.Path.toString(p) : JSON.stringify(p);
-      }).join(", ");
+      var sample = unsafe.slice(0, 5).map(pathText).join(", ");
       problems.push(
         "Document contains " + unsafe.length + " unsafe key(s) (__proto__/constructor/prototype): " +
         sample + (unsafe.length > 5 ? ", …" : "") +
@@ -114,8 +147,8 @@
       );
     }
 
-    if (problems.length) return { ok: false, problems: problems };
-    return { ok: true, problems: [] };
+    if (problems.length) return { ok: false, problems: problems, issues: issues };
+    return { ok: true, problems: [], issues: [] };
   }
 
   /** Convenience: parse + inspect in one call. */

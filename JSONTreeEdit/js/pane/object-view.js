@@ -84,6 +84,7 @@
     function buildRow(entry) {
       var tr = document.createElement("tr");
       tr.className = "jte-prop-row";
+      tr.dataset.key = String(entry.key);
 
       // Key cell
       var tdKey = document.createElement("td");

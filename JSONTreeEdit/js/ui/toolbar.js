@@ -18,9 +18,61 @@
     return b;
   }
 
+  function sep() {
+    var s = el("span", "jte-toolbar-sep");
+    s.setAttribute("aria-hidden", "true");
+    return s;
+  }
+
+  // Only one dropdown open at a time; any outside click closes it.
+  var openMenu = null;
+  document.addEventListener("click", function () {
+    if (openMenu) { openMenu.hidden = true; openMenu = null; }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && openMenu) { openMenu.hidden = true; openMenu = null; }
+  });
+
+  /**
+   * A button with a dropdown of actions.
+   * items: [{ label, title?, run: fn() }]
+   * Returns { wrap, button }.
+   */
+  function dropdown(label, items, cls) {
+    var wrap = el("span", "jte-menu-wrap");
+    var button = btn(label + " ▾", cls); // ▾
+    button.setAttribute("aria-haspopup", "menu");
+    var menu = el("div", "jte-menu");
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    items.forEach(function (it) {
+      var item = el("button", "jte-menu-item", it.label);
+      item.type = "button";
+      item.setAttribute("role", "menuitem");
+      if (it.title) item.title = it.title;
+      item.addEventListener("click", function (e) {
+        e.stopPropagation();
+        menu.hidden = true;
+        openMenu = null;
+        it.run();
+      });
+      menu.appendChild(item);
+    });
+    button.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var willOpen = menu.hidden;
+      if (openMenu && openMenu !== menu) openMenu.hidden = true;
+      menu.hidden = !willOpen;
+      openMenu = willOpen ? menu : null;
+    });
+    wrap.appendChild(button);
+    wrap.appendChild(menu);
+    return { wrap: wrap, button: button };
+  }
+
   /**
    * Mount the toolbar into `host`.
-   * opts: { onSave: fn(), onValidate: fn(), onSearch: fn(query), onClearSearch: fn() }
+   * opts: { onSave: fn(), onValidate: fn() -> { ok, count }, onSearch: fn(query) }
    */
   function mount(host, opts) {
     if (!host) throw new Error("Toolbar.mount: host required");
@@ -43,6 +95,15 @@
     // --- Action buttons -----------------------------------------------------
     var actions = el("div", "jte-toolbar-actions");
 
+    var newMenu = dropdown("New", [
+      { label: "Empty object  { }", title: "Start a new document whose root is an object",
+        run: function () { JTE.Commands.newDocument("object"); } },
+      { label: "Empty array  [ ]", title: "Start a new document whose root is an array",
+        run: function () { JTE.Commands.newDocument("array"); } }
+    ]);
+    newMenu.button.title = "Create a new JSON document";
+    actions.appendChild(newMenu.wrap);
+
     var loadBtn = btn("Load", "jte-btn-primary");
     var fileInput = document.createElement("input");
     fileInput.type = "file";
@@ -60,48 +121,72 @@
       else if (JTE.Saver) JTE.Saver.save();
     });
     actions.appendChild(saveBtn);
+    actions.appendChild(sep());
 
-    var validateBtn = btn("Validate");
+    // Validate — the button face shows the result (✔ valid / ✖ N issues)
+    // until the document changes.
+    var validateBtn = btn("");
+    var validateLabel = el("span", "", "Validate");
+    var validateMark = el("span", "jte-validate-mark", "");
+    validateMark.setAttribute("aria-hidden", "true");
+    validateBtn.appendChild(validateLabel);
+    validateBtn.appendChild(validateMark);
+
+    function setValidateState(res) {
+      validateBtn.classList.remove("jte-btn-valid", "jte-btn-invalid");
+      validateMark.textContent = "";
+      validateBtn.title = "Check the document for problems";
+      validateBtn.setAttribute("aria-label", "Validate");
+      if (!res) return;
+      if (res.ok) {
+        validateBtn.classList.add("jte-btn-valid");
+        validateMark.textContent = "✔"; // ✔
+        validateBtn.title = "Valid. Edit the document to re-check.";
+        validateBtn.setAttribute("aria-label", "Validate (document is valid)");
+      } else {
+        validateBtn.classList.add("jte-btn-invalid");
+        validateMark.textContent = "✖" + (res.count > 1 ? " " + res.count : ""); // ✖
+        validateBtn.title = res.message || "Validation failed";
+        validateBtn.setAttribute("aria-label", "Validate (" + (res.count || 1) + " problem(s) found)");
+      }
+    }
+    setValidateState(null);
+
     validateBtn.addEventListener("click", function () {
       if (!JTE.State.loaded) { JTE.Toast.info("Load a document first."); return; }
-      if (opts.onValidate) opts.onValidate();
-      else {
-        var res = JTE.Validator.inspect(JTE.State.root);
-        if (res.ok) JTE.Toast.success("Document is valid.");
-        else JTE.Toast.warn(res.problems.join(" "), 6000);
-      }
+      var res = opts.onValidate ? opts.onValidate() : JTE.Commands.validate();
+      setValidateState(res || null);
     });
     actions.appendChild(validateBtn);
 
+    // Insert — add containers / keys into the selected node.
+    var insertMenu = dropdown("Insert", [
+      { label: "Key (single value)", title: "Add a key with an empty string value",
+        run: function () { JTE.Commands.insert("key"); } },
+      { label: "Object  { }", title: "Add an empty object",
+        run: function () { JTE.Commands.insert("object"); } },
+      { label: "Array  [ ]", title: "Add an empty array",
+        run: function () { JTE.Commands.insert("array"); } },
+      { label: "Table  (array of rows)", title: "Add an array of objects with the columns you name",
+        run: function () { JTE.Commands.insert("table"); } }
+    ]);
+    insertMenu.button.title = "Insert into the selected object/array (or the selected value's parent)";
+    actions.appendChild(insertMenu.wrap);
+    actions.appendChild(sep());
+
     // Sample dropdown — only enabled when fetch is available.
-    var sampleWrap = el("span", "jte-sample-wrap");
-    var sampleBtn = btn("Samples ▾");
-    var sampleMenu = el("div", "jte-menu");
-    sampleMenu.hidden = true;
-    [
+    var samples = dropdown("Samples", [
       { file: "sample-tree.json", label: "Nested tree" },
       { file: "sample-table.json", label: "Table (array of objects)" }
-    ].forEach(function (s) {
-      var item = el("button", "jte-menu-item", s.label);
-      item.type = "button";
-      item.addEventListener("click", function () {
-        sampleMenu.hidden = true;
-        JTE.Loader.loadSample(s.file);
-      });
-      sampleMenu.appendChild(item);
-    });
-    sampleBtn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      sampleMenu.hidden = !sampleMenu.hidden;
-    });
-    document.addEventListener("click", function () { sampleMenu.hidden = true; });
-    sampleWrap.appendChild(sampleBtn);
-    sampleWrap.appendChild(sampleMenu);
+    ].map(function (s) {
+      return { label: s.label, run: function () { JTE.Loader.loadSample(s.file); } };
+    }));
+    var sampleBtn = samples.button;
     if (JTE.Loader && !JTE.Loader.canFetch()) {
       sampleBtn.disabled = true;
       sampleBtn.title = "Samples require GitHub Pages (http/https). Paste JSON instead.";
     }
-    actions.appendChild(sampleWrap);
+    actions.appendChild(samples.wrap);
 
     var clearBtn = btn("Close");
     clearBtn.addEventListener("click", function () {
@@ -189,11 +274,17 @@
       var loaded = JTE.State.loaded;
       saveBtn.disabled = !loaded;
       validateBtn.disabled = !loaded;
+      insertMenu.button.disabled = !loaded;
       clearBtn.disabled = !loaded;
       searchInput.disabled = !loaded;
     }
 
+    // A ✔/✖ result is only true for the document it was computed on.
+    JTE.State.on("data:changed", function () { setValidateState(null); });
+    JTE.State.on("document:cleared", function () { setValidateState(null); });
+
     JTE.State.on("document:loaded", function () {
+      setValidateState(null);
       refreshFileLabel(); refreshDirty(); refreshEnabled();
       searchInput.value = "";
       searchCount.textContent = "";

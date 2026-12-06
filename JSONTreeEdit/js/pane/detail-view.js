@@ -130,12 +130,10 @@
     hostEl.classList.add("jte-detail-pane");
 
     JTE.State.on("document:loaded", function () {
-      // Auto-select root so the user sees something immediately.
-      if (!JTE.State.getSelection().length) {
-        JTE.State.setSelection([]);
-      } else {
-        renderSelection();
-      }
+      // loadDocument resets the selection to the root without emitting
+      // selection:changed, so render directly or the pane stays empty.
+      currentPathKey = null;
+      renderSelection();
     });
 
     JTE.State.on("document:cleared", function () { renderEmpty(); });

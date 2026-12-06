@@ -4,6 +4,11 @@ body {
   background: var(--jte-bg);
   color: var(--jte-fg);
   overflow: hidden; /* each pane scrolls independently */
+  /* Column layout so the panes fill whatever height the toolbar leaves,
+     even if the toolbar wraps onto a second line on narrow screens. */
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
 }
 
 /* ---------- Toolbar ---------- */
@@ -13,8 +18,9 @@ body {
   align-items: center;
   gap: var(--jte-space-4);
   flex-wrap: wrap;
-  height: var(--jte-toolbar-height);
-  padding: 0 var(--jte-space-6);
+  flex: 0 0 auto;
+  min-height: var(--jte-toolbar-height);
+  padding: var(--jte-space-3) var(--jte-space-6);
   border-bottom: 1px solid var(--jte-border);
   background: var(--jte-bg-header);
   position: relative;
@@ -127,7 +133,35 @@ body {
 
 /* ---------- Sample dropdown ---------- */
 
-.jte-sample-wrap { position: relative; display: inline-block; }
+.jte-menu-wrap { position: relative; display: inline-block; }
+
+.jte-toolbar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px var(--jte-space-2);
+  background: var(--jte-border-strong);
+}
+
+/* ---------- Validate button result ---------- */
+
+.jte-validate-mark:not(:empty) {
+  margin-left: 6px;
+  font-weight: 700;
+}
+
+.jte-btn.jte-btn-valid {
+  border-color: var(--jte-success);
+  color: var(--jte-success);
+  background: rgba(46, 139, 87, 0.10);
+}
+.jte-btn.jte-btn-valid:hover:not(:disabled) { background: rgba(46, 139, 87, 0.18); }
+
+.jte-btn.jte-btn-invalid {
+  border-color: var(--jte-danger);
+  color: var(--jte-danger);
+  background: rgba(217, 83, 79, 0.10);
+}
+.jte-btn.jte-btn-invalid:hover:not(:disabled) { background: rgba(217, 83, 79, 0.18); }
 
 .jte-menu {
   position: absolute;
@@ -195,7 +229,7 @@ body {
 #app {
   display: grid;
   grid-template-columns: 32% var(--jte-splitter-width) 1fr;
-  height: calc(100vh - var(--jte-toolbar-height));
+  flex: 1 1 auto;
   min-height: 0;
 }
 
@@ -330,4 +364,7 @@ body.jte-resizing {
   font-size: var(--jte-font-size-sm);
 }
 
-.jte-object-header .jte-btn { margin-left: auto; }
+.jte-object-header > .jte-btn,
+.jte-object-header > .jte-header-actions { margin-left: auto; }
+
+.jte-header-actions { display: inline-flex; gap: var(--jte-space-2); }

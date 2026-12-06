@@ -505,6 +505,9 @@
     JTE.State.on("document:loaded", function () { render(); });
     JTE.State.on("document:cleared", function () { render(); });
     JTE.State.on("selection:changed", function (p) {
+      // Selections made outside the tree (Open →, validation, insert) may
+      // point at nodes that are not built yet: expand the way down first.
+      expandAncestors(p.path);
       select(keyOf(p.path), { silent: true, scroll: true });
     });
     JTE.State.on("data:changed", function (p) { refreshPath(p.path || []); });

@@ -330,3 +330,40 @@
   .jte-toolbar { height: auto; padding: var(--jte-space-3) var(--jte-space-4); }
   #app { height: auto; min-height: 0; }
 }
+/* ---------- Column header actions ---------- */
+
+.jte-grid thead th { padding-right: 24px; }
+
+.jte-col-name { overflow: hidden; text-overflow: ellipsis; }
+
+.jte-col-delete {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--jte-fg-dim);
+  border-radius: var(--jte-radius-sm);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.jte-grid thead th:hover .jte-col-delete,
+.jte-col-delete:focus-visible { opacity: 1; }
+.jte-col-delete:hover { color: #fff; background: var(--jte-danger); }
+
+/* ---------- Validation: jump-to-error highlight ---------- */
+
+@keyframes jte-error-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(217, 83, 79, 0.7); }
+  100% { box-shadow: 0 0 0 8px rgba(217, 83, 79, 0); }
+}
+
+.jte-error-flash {
+  outline: 2px solid var(--jte-danger);
+  outline-offset: -2px;
+  background: rgba(217, 83, 79, 0.12) !important;
+  animation: jte-error-pulse 0.8s ease-out 3;
+}
+.jte-error-flash > td { background: transparent !important; }

@@ -1,0 +1,623 @@
+{
+  "planFormat": "superpowers-plan/json-1",
+  "title": "PortableEDMS Implementation Plan",
+  "forAgenticWorkers": "REQUIRED SUB-SKILL: use superpowers:executing-plans (native, recommended to stay within token limits) or superpowers:subagent-driven-development. Execute ONE work package per session. Load only the current package with: node -e \"console.log(JSON.stringify(require('./docs/superpowers/plans/2026-12-06-portable-edms.json').workPackages.find(w=>w.id==='WP2'),null,1))\" (replace WP2). At session start read: this plan's header + globalConstraints + reviewFocus, the spec, and only the current work package (earlier packages are known through their 'produces' interfaces). Set each task's status to 'done' and the package's status to 'done' in this file as you finish, and commit the change.",
+  "goal": "A zero-install, zero-licence engineering document register (MDL, revisions, transmittals, comment/reply sheets, 50 custom fields, 4-level grouping, status export) that runs from index.html in a shared folder, with one editor and many read-only viewers.",
+  "architecture": "Vanilla JS classic scripts under one global namespace EDMS. Pure logic (model, actions, status engine, query, CSV, import/export) has no DOM access and is unit-tested in Node by loading the same files into a vm context. All persistence goes through a storage adapter interface (FileFolderAdapter now, HttpAdapter for option B later); the UI never touches files directly.",
+  "techStack": ["HTML5", "CSS", "JavaScript ES2017 classic scripts (no modules, no build, no CDN)", "File System Access API (Chrome/Edge, editor only)", "Node 24 node:test + node:vm for unit tests", "Headless Chrome --dump-dom for UI smoke tests"],
+  "spec": "docs/superpowers/specs/2026-12-06-portable-edms-design.md",
+  "projectRoot": "PortableEDMS/",
+  "branch": "feat/portable-edms (create from main; stage only PortableEDMS/ and docs/superpowers/ paths — main has unrelated uncommitted JSONTreeEdit changes)",
+
+  "globalConstraints": [
+    "Runs by opening PortableEDMS/index.html via file:// including UNC paths (\\\\server\\share\\PortableEDMS\\index.html).",
+    "Classic <script> tags only. NO ES modules, NO import/export statements, NO fetch() of local files (all blocked on file://).",
+    "Every app file is an IIFE: (function (g) { \"use strict\"; var EDMS = g.EDMS = g.EDMS || {}; ... })(typeof window !== \"undefined\" ? window : globalThis);",
+    "Files under app/js/core, app/js/io (except download helper) and app/js/storage must not reference document/DOM so they load in Node.",
+    "No third-party libraries, no CDN, no npm dependencies. Node is used only to run tests.",
+    "Dates are ISO strings 'YYYY-MM-DD' everywhere in data; compare lexicographically; days = UTC date difference.",
+    "Database file: data/data.js containing exactly 'window.EDMS_DATA = ' + JSON.stringify(db, null, 1) + ';\\n'. Editor parses it by stripping prefix/suffix and JSON.parse (never eval).",
+    "Max 50 custom fields (ids cf01..cf50). Max 4 grouping levels.",
+    "Reviewers are exactly A (Review agent) and B (Client); at least one must be enabled at all times.",
+    "Default lists: finalStatus [IFI, AFD, AFP, AFC]; issuePurpose [IFR, IFA, IFI, AFD, AFP, AFC]; reviewResult [{AP, Approved, approves:true}, {AN, Approved with notes, approves:false}, {RJ, Rejected, approves:false}] — all editable in Settings.",
+    "Default numbering patterns: trIn 'TR-IN-{0000}', trOut 'TR-OUT-{0000}', crs 'CRS-{0000}', rpl 'RPL-{0000}'.",
+    "CSV export: UTF-8 with BOM, CRLF line endings, RFC 4180 quoting.",
+    "Editing requires Chrome or Edge; reading works in any modern browser. App opens read-only by default.",
+    "Tests: 'node --test PortableEDMS/tests/' must pass after every task. Because vm objects come from another realm, compare with assert.deepStrictEqual(plain(actual), expected) where plain = x => JSON.parse(JSON.stringify(x)).",
+    "Commit after every task with a 'feat(edms): ...' / 'test(edms): ...' message ending with the Co-Authored-By line from the session's attribution instructions."
+  ],
+
+  "reviewFocus": [
+    {"id": "RF1", "condition": "CSV saved by Excel as 'CSV (Comma delimited)' on a Windows machine: ANSI codepage (windows-1252/1256), ';' delimiter in some locales, quoted fields containing commas and line breaks, optional UTF-8 BOM.", "expected": "Imports with correct characters and columns once the user picks the encoding; delimiter auto-detected.", "ownerTask": "T1.3"},
+    {"id": "RF2", "condition": "Re-importing the MDL where doc numbers differ only by case or surrounding spaces ('doc-001 ' vs 'DOC-001').", "expected": "Existing document is updated, no duplicate created.", "ownerTask": "T1.4"},
+    {"id": "RF3", "condition": "Transmittal out and comment sheet back recorded with the same date, or records entered out of chronological order.", "expected": "Status is the same as if entered in order; pending is decided by revision, not by timestamp order.", "ownerTask": "T2.1"},
+    {"id": "RF4", "condition": "Editor saves while another editor (or a stale tab) has saved data.js since this session loaded it.", "expected": "Save is refused with a conflict message; nothing is overwritten; user is offered Reload.", "ownerTask": "T3.1"},
+    {"id": "RF5", "condition": "Reviewer B switched off after B has already returned AN/RJ on documents; or user tries to switch both off.", "expected": "Statuses recompute ignoring B immediately (documents with A=AP close); disabling both is refused with a message.", "ownerTask": "T2.1"}
+  ],
+
+  "fileStructure": {
+    "PortableEDMS/index.html": "Shell markup, <script> tags in dependency order, loads data via EDMS.storage reader.",
+    "PortableEDMS/README.md": "User guide: folder setup, share permissions, editor vs reader, backups, CSV import, upgrade path to B.",
+    "PortableEDMS/app/css/edms.css": "All styles; dense table-first look.",
+    "PortableEDMS/app/js/core/ns.js": "EDMS namespace, event bus (on/emit), uid(), date helpers (today, daysBetween, isIsoDate).",
+    "PortableEDMS/app/js/core/model.js": "createEmptyDb, migrate, validateDb, CRUD helpers, settings mutators with invariants.",
+    "PortableEDMS/app/js/core/numbering.js": "nextNumber(db, key) from patterns.",
+    "PortableEDMS/app/js/core/actions.js": "Composite workflow operations used by the transmittal forms.",
+    "PortableEDMS/app/js/core/status.js": "Derived status engine status(db, docId, asOf).",
+    "PortableEDMS/app/js/core/query.js": "Field catalog, register rows, filter, sort, group.",
+    "PortableEDMS/app/js/io/csv.js": "decode, sniffDelimiter, parse, stringify.",
+    "PortableEDMS/app/js/io/import.js": "MDL import: suggestMapping, preview, apply.",
+    "PortableEDMS/app/js/io/export.js": "registerCsv, transmittalsCsv, sheetsCsv.",
+    "PortableEDMS/app/js/storage/serialize.js": "toDataJs / fromDataJs.",
+    "PortableEDMS/app/js/storage/file-folder.js": "FileFolderAdapter: reader load, editor connect, lock, save with conflict check, backups.",
+    "PortableEDMS/app/js/storage/download.js": "DownloadAdapter fallback (DOM: Blob download).",
+    "PortableEDMS/app/js/ui/dom.js": "h() element builder, toast, modal, confirm, download(filename,text).",
+    "PortableEDMS/app/js/ui/shell.js": "Header, tabs, mode switch (Read-only/Edit), Reload, dirty indicator, error banner.",
+    "PortableEDMS/app/js/ui/register.js": "Register tab: group/filter bar, grouped table, column chooser, as-of, export buttons.",
+    "PortableEDMS/app/js/ui/doc-panel.js": "Document side panel: fields edit, timeline, file links.",
+    "PortableEDMS/app/js/ui/transmittals.js": "Transmittal list + 4 entry forms backed by EDMS.actions.",
+    "PortableEDMS/app/js/ui/sheets.js": "Comment/reply sheet registers.",
+    "PortableEDMS/app/js/ui/import-view.js": "CSV import wizard.",
+    "PortableEDMS/app/js/ui/settings.js": "Settings tab.",
+    "PortableEDMS/app/js/app.js": "Boot: load data, render shell, set body[data-edms-ready=1]; window.onerror sets body[data-edms-error].",
+    "PortableEDMS/data/data.js": "Empty database created by createEmptyDb (committed).",
+    "PortableEDMS/data/backups/.keep": "",
+    "PortableEDMS/files/.keep": "",
+    "PortableEDMS/tools/fs-test.html": "Feasibility test page for the shared folder (standalone).",
+    "PortableEDMS/tests/helpers/load.js": "Loads app scripts into a vm context; exports load(files) and plain(x).",
+    "PortableEDMS/tests/helpers/fake-fs.js": "In-memory FileSystemDirectoryHandle fake for storage tests.",
+    "PortableEDMS/tests/fixtures/": "mdl-utf8.csv, mdl-1252-semicolon.csv (binary), sample-data.js (realistic db for smoke tests).",
+    "PortableEDMS/tests/*.test.js": "Unit tests per core/io/storage file.",
+    "PortableEDMS/tests/smoke.test.js": "Headless Chrome dump-dom checks per tab."
+  },
+
+  "sharedInterfaces": {
+    "db": {
+      "schemaVersion": 1,
+      "settings": {
+        "projectName": "string",
+        "reviewers": {"A": {"name": "Review agent", "enabled": true, "partyId": "p_A"}, "B": {"name": "Client", "enabled": true, "partyId": "p_B"}},
+        "parties": "[{id, name, kind: 'originator'|'reviewer'|'controller'|'other'}] — createEmptyDb seeds p_A, p_B (reviewer) and p_CTRL (controller)",
+        "lists": {"finalStatus": "string[]", "issuePurpose": "string[]", "reviewResult": "[{code, label, approves:boolean}]"},
+        "numbering": {"trIn": "string", "trOut": "string", "crs": "string", "rpl": "string"},
+        "customFields": "[{id:'cf01'..'cf50', label, type:'text'|'list'|'number'|'date', options:string[]}]"
+      },
+      "documents": "[{id, docNo, title, originatorId, docClass:'VD'|'DD', targetFinal, custom:{cfNN:string}, createdAt}]",
+      "revisions": "[{id, docId, rev, purpose, date, trInId|null, file}]",
+      "transmittals": "[{id, number, direction:'in'|'out', date, fromId, toId, purpose, items:[{docId, revId}], file, notes}]",
+      "commentSheets": "[{id, number, docId, revId, reviewer:'A'|'B', result, date, trId|null, file}]",
+      "replySheets": "[{id, number, docId, revId, answersCrsIds:string[], date, trId|null, file}]"
+    },
+    "statusResult": {
+      "docId": "string",
+      "asOf": "YYYY-MM-DD",
+      "latestRev": "revision|null",
+      "reviewers": "{A?: {enabled, result:code|null, resultRev:string|null, resultDate|null, pending:boolean, sentDate|null, sentTrNumber|null}, B?: same}",
+      "state": "'AWAIT_ORIG'|'WITH_CTRL'|'UNDER_REVIEW'|'REVISE'|'CLOSED'",
+      "stateLabel": "e.g. 'Awaiting originator', 'With controller', 'Under review', 'Revise – AN', 'Revise – RJ/AN', 'Closed – AFC', 'Closed – AFC · re-issued Rev 2'",
+      "ball": "'Originator'|'Controller'|'A'|'B'|'A+B'|''",
+      "sinceDate": "YYYY-MM-DD|null",
+      "daysWaiting": "number|null",
+      "closed": "boolean",
+      "finalStatus": "string|null",
+      "finalDate": "YYYY-MM-DD|null",
+      "reissuedRev": "string|null",
+      "lastEvent": "{type:'REV'|'TR_IN'|'TR_OUT'|'CRS'|'RPL', number, date}|null"
+    },
+    "storageAdapter": {
+      "load()": "Promise<{db, info:{source, lastModified|null}}>",
+      "connect()": "Promise<void> — editor only; requires user gesture",
+      "acquireLock({user, force})": "Promise<{ok:true}|{ok:false, holder:{user, since, sessionId}, stale:boolean}>",
+      "releaseLock()": "Promise<void>",
+      "save(db)": "Promise<{savedAt, backup:string|null}>; rejects with Error{code:'CONFLICT'} when data.js changed since load",
+      "canWrite": "boolean"
+    }
+  },
+
+  "workPackages": [
+    {
+      "id": "WP0",
+      "title": "Feasibility test + project skeleton + test harness",
+      "status": "todo",
+      "sessionBudget": "small (~10% of a session)",
+      "dependsOn": [],
+      "goal": "Prove File System Access works from file:// on the real share before building storage, and set up folders, namespace and the Node test harness every later package uses.",
+      "tasks": [
+        {
+          "id": "T0.1",
+          "title": "Shared-folder feasibility page",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/tools/fs-test.html"]},
+          "interfaces": {"consumes": [], "produces": ["A user-run page; results reported by the user and recorded in plan field workPackages[WP0].feasibilityResult"]},
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Standalone page (inline script, no app deps) with 4 buttons and a result log: (1) 'Pick folder' → showDirectoryPicker({mode:'readwrite'}), log name; (2) 'Write test' → getDirectoryHandle('data',{create:true}) → write 'fs-test.js' containing 'window.FS_TEST = \"<ISO timestamp>\";' via createWritable, read it back, log PASS/FAIL; (3) 'Remember' → store handle in IndexedDB db 'edms-fs-test' store 'h' key 'dir'; on page load, if a stored handle exists show button (4) 'Re-permission' → handle.requestPermission({mode:'readwrite'}) and log result; (5) on load inject <script src='../data/fs-test.js?t=Date.now()'> and log window.FS_TEST or 'not found'. Also log navigator.userAgent, location.href, window.isSecureContext, typeof showDirectoryPicker."},
+            {"n": 2, "kind": "verify", "text": "Open the file locally in Chrome via file:// and click through all buttons.", "expected": "All steps log PASS locally."},
+            {"n": 3, "kind": "user", "text": "Ask the user to copy PortableEDMS/tools/fs-test.html to the real shared folder (keeping tools/ subfolder), open it via the UNC path in Chrome AND Edge, run steps 1–4, reload, run Re-permission, and open the same page from a second PC to see the timestamp (step 5). Record the outcome in workPackages[WP0].feasibilityResult. If writing fails on the share, set WP3.mode='download-fallback-primary'."},
+            {"n": 4, "kind": "commit", "text": "git add PortableEDMS/tools/fs-test.html && git commit -m 'feat(edms): shared-folder feasibility test page'"}
+          ]
+        },
+        {
+          "id": "T0.2",
+          "title": "Skeleton, namespace, test harness",
+          "status": "todo",
+          "files": {
+            "create": ["PortableEDMS/app/js/core/ns.js", "PortableEDMS/tests/helpers/load.js", "PortableEDMS/tests/ns.test.js", "PortableEDMS/data/backups/.keep", "PortableEDMS/files/.keep", "PortableEDMS/.gitignore"]
+          },
+          "interfaces": {
+            "consumes": [],
+            "produces": [
+              "EDMS.bus.on(event:string, fn) -> off(); EDMS.bus.emit(event:string, payload)",
+              "EDMS.util.uid(prefix:string) -> string  (prefix + '_' + base36 time + random, unique within a session)",
+              "EDMS.util.today() -> 'YYYY-MM-DD' (local date)",
+              "EDMS.util.isIsoDate(s) -> boolean",
+              "EDMS.util.daysBetween(a:'YYYY-MM-DD', b:'YYYY-MM-DD') -> integer (b - a, UTC based)",
+              "EDMS.util.naturalCompare(a, b) -> -1|0|1 (numeric-aware, case-insensitive)",
+              "tests/helpers/load.js: load(relFiles:string[]) -> EDMS (files relative to PortableEDMS/app/js, run in one vm context where window === context; context exposes console, TextDecoder, TextEncoder, Date, setTimeout, clearTimeout, Promise); plain(x) -> JSON round-trip"
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/ns.test.js", "code": "const {test}=require('node:test');const assert=require('node:assert');const {load}=require('./helpers/load');\nconst E=load(['core/ns.js']);\ntest('daysBetween',()=>{assert.equal(E.util.daysBetween('2026-11-30','2026-12-06'),6);assert.equal(E.util.daysBetween('2026-03-28','2026-03-30'),2);});\ntest('isIsoDate',()=>{assert.ok(E.util.isIsoDate('2026-02-28'));assert.ok(!E.util.isIsoDate('2026-02-30'));assert.ok(!E.util.isIsoDate('28/02/2026'));});\ntest('naturalCompare',()=>{assert.equal(['DOC-10','doc-2','DOC-1'].sort(E.util.naturalCompare).join(),'DOC-1,doc-2,DOC-10');});\ntest('uid unique',()=>{const s=new Set();for(let i=0;i<1000;i++)s.add(E.util.uid('d'));assert.equal(s.size,1000);});\ntest('bus',()=>{let got;const off=E.bus.on('x',p=>got=p);E.bus.emit('x',5);off();E.bus.emit('x',6);assert.equal(got,5);});"},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "FAIL: cannot find core/ns.js"},
+            {"n": 3, "kind": "code", "text": "Implement tests/helpers/load.js (node:vm, node:fs, node:path) and app/js/core/ns.js per interfaces. .gitignore: data/backups/*.js, data/edit.lock, data/fs-test.js."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): namespace, utils and node test harness"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes", "Feasibility result recorded (or explicitly pending user — WP1/WP2 may proceed, WP3 may not)"],
+      "feasibilityResult": null
+    },
+
+    {
+      "id": "WP1",
+      "title": "Data model, numbering, CSV, MDL import, exports (pure logic)",
+      "status": "todo",
+      "sessionBudget": "medium (~50% of a session)",
+      "dependsOn": ["WP0"],
+      "goal": "Everything about data shape and CSV in and out, fully unit-tested in Node.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Model: empty db, validation, CRUD, settings invariants",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/core/model.js", "PortableEDMS/tests/model.test.js", "PortableEDMS/data/data.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.util.*", "EDMS.bus"],
+            "produces": [
+              "EDMS.model.createEmptyDb(projectName?:string) -> db (shape in sharedInterfaces.db, schemaVersion 1, default lists/numbering from globalConstraints)",
+              "EDMS.model.migrate(db) -> db (fills missing keys with defaults; throws if schemaVersion > 1)",
+              "EDMS.model.validateDb(db) -> string[] errors (duplicate docNo case-insensitive, dangling ids, invalid dates, >50 custom fields, both reviewers disabled)",
+              "EDMS.model.normDocNo(s) -> s.trim().toUpperCase()",
+              "EDMS.model.get(db, coll, id) -> record|undefined ; EDMS.model.findDocByNo(db, docNo) -> doc|undefined",
+              "EDMS.model.add(db, coll, rec) -> rec (assigns id via uid(coll prefix) if missing, validates required fields per collection, emits 'db:changed')",
+              "EDMS.model.update(db, coll, id, patch) -> rec (emits 'db:changed')",
+              "EDMS.model.remove(db, coll, id) -> void; throws Error{code:'IN_USE'} if referenced (revision used by TR item/CRS/RPL; document with any revisions; party used anywhere; CRS referenced by RPL)",
+              "EDMS.model.setReviewerEnabled(db, 'A'|'B', enabled:boolean) -> void; throws Error{code:'LAST_REVIEWER'} when it would disable both",
+              "EDMS.model.addCustomField(db, {label, type, options?}) -> field (next free id cf01..cf50; throws Error{code:'FIELD_LIMIT'} at 50)",
+              "EDMS.model.removeCustomField(db, id) -> void (also deletes doc.custom[id])",
+              "EDMS.model.partyName(db, id) -> string"
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/model.test.js — tests named and asserting:", "code": "createEmptyDb: validateDb(db) is []; settings.reviewers.A.enabled && B.enabled; lists.reviewResult.find(r=>r.code==='AP').approves===true and AN.approves===false.\nadd document then add second with docNo ' doc-001 ' when first is 'DOC-001' -> throws code 'DUPLICATE'.\nsetReviewerEnabled(db,'A',false) ok; then setReviewerEnabled(db,'B',false) throws code 'LAST_REVIEWER'; B still enabled.\naddCustomField 50 times ok (last id 'cf50'); 51st throws 'FIELD_LIMIT'.\nremoveCustomField deletes the key from every doc.custom.\nremove revision referenced by a transmittal item throws 'IN_USE'.\nmigrate({schemaVersion:1, documents:[]}) fills settings/lists; migrate({schemaVersion:2}) throws.\nvalidateDb flags '2026-13-01' revision date."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "model tests FAIL (not defined)"},
+            {"n": 3, "kind": "code", "text": "Implement core/model.js. Required fields: documents{docNo}; revisions{docId, rev, date}; transmittals{number, direction, date, toId|fromId, items[]}; commentSheets{docId, revId, reviewer, result, date}; replySheets{docId, revId, date}. Id prefixes: doc, rev, tr, crs, rpl, p."},
+            {"n": 4, "kind": "code", "text": "Generate PortableEDMS/data/data.js with createEmptyDb('New project') in the data.js format (one-off node -e using load + JSON). Later replaced by serialize.toDataJs."},
+            {"n": 5, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 6, "kind": "commit", "text": "feat(edms): data model with invariants"}
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Numbering + workflow actions",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/core/numbering.js", "PortableEDMS/app/js/core/actions.js", "PortableEDMS/tests/actions.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.model.*"],
+            "produces": [
+              "EDMS.numbering.nextNumber(db, key:'trIn'|'trOut'|'crs'|'rpl') -> string. Pattern '{0…0}' = zero-padded counter of that width; counter = 1 + max counter among existing numbers in the matching collection that match the pattern (as regex); non-matching numbers ignored.",
+              "EDMS.actions.receiveFromOriginator(db, {number?, date, fromId, purpose?, file?, notes?, items:[{docId, rev, purpose, file?, reply?:{number?, answersCrsIds?:string[], file?}}]}) -> {tr, revisions[], replySheets[]}  (direction 'in', toId p_CTRL)",
+              "EDMS.actions.sendToReviewers(db, {reviewers:('A'|'B')[], date, purpose?, file?, notes?, items:[{docId, revId}]}) -> tr[] (one outgoing TR per reviewer, toId = settings.reviewers[x].partyId; disabled reviewer -> throws 'REVIEWER_DISABLED')",
+              "EDMS.actions.receiveFromReviewer(db, {reviewer, number?, date, file?, notes?, items:[{docId, revId, result, crsNumber?, file?}]}) -> {tr, commentSheets[]}  (result must be in lists.reviewResult else throws 'BAD_RESULT')",
+              "EDMS.actions.forwardToOriginator(db, {toId, date, number?, file?, notes?, items:[{docId, revId}]}) -> tr",
+              "EDMS.actions.addRevisionOnly(db, {docId, rev, purpose, date, file?}) -> revision (for corrections without a transmittal)",
+              "All actions are atomic: validate everything first, then write; on error nothing is added. Missing number -> nextNumber()."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/actions.test.js", "code": "nextNumber on empty db -> 'TR-OUT-0001'; with existing 'TR-OUT-0009' and 'MANUAL-7' -> 'TR-OUT-0010'.\nreceiveFromOriginator with 2 items creates 1 TR (direction 'in', items length 2), 2 revisions with trInId = tr.id.\nsendToReviewers(['A','B']) creates 2 TRs numbered TR-OUT-0001 and TR-OUT-0002 with toId p_A, p_B.\nwith B disabled, sendToReviewers(['B']) throws 'REVIEWER_DISABLED'.\nreceiveFromReviewer with result 'XX' throws 'BAD_RESULT' and db.transmittals.length unchanged (atomic).\nreceiveFromOriginator with reply {answersCrsIds:[crs.id]} creates replySheet numbered RPL-0001 linked to the new revision."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "actions tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Implement numbering.js and actions.js per interfaces."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): numbering and transmittal workflow actions"}
+          ]
+        },
+        {
+          "id": "T1.3",
+          "title": "CSV codec (decode, sniff, parse, stringify)",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/io/csv.js", "PortableEDMS/tests/csv.test.js", "PortableEDMS/tests/fixtures/mdl-utf8.csv", "PortableEDMS/tests/fixtures/mdl-1252-semicolon.csv"]},
+          "interfaces": {
+            "consumes": [],
+            "produces": [
+              "EDMS.csv.decode(bytes:Uint8Array, encoding:'auto'|'utf-8'|'windows-1252'|'windows-1256'|...) -> string. 'auto': UTF-8 BOM -> utf-8; UTF-16LE BOM -> utf-16le; else try utf-8 with {fatal:true}, on error fall back to windows-1252. BOM stripped.",
+              "EDMS.csv.sniffDelimiter(text) -> ',' | ';' | '\\t' (count unquoted occurrences in first 5 lines; most consistent non-zero wins; default ',')",
+              "EDMS.csv.parse(text, delimiter) -> string[][] (RFC 4180: quotes, escaped \"\", embedded delimiters and CR/LF; trailing empty line dropped)",
+              "EDMS.csv.stringify(rows:any[][], {bom?:boolean=true}) -> string (CRLF, quote when value contains delimiter, quote, CR or LF, or leading/trailing space; null/undefined -> '')"
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Fixtures: mdl-utf8.csv (UTF-8 with BOM, header 'Doc No,Title,Originator,Area,Discipline,Final Status', 4 rows; one title 'Pipe rack, \"North\"\\nsheet 2' quoted with newline; one Persian title). mdl-1252-semicolon.csv: write via node Buffer.from with latin1 bytes, ';' delimiter, includes 'Café' (0xE9)."},
+            {"n": 2, "kind": "test", "text": "tests/csv.test.js", "code": "decode(utf8 fixture,'auto') starts with 'Doc No' (BOM removed).\ndecode(1252 fixture,'auto') contains 'Café'.\nsniffDelimiter -> ',' for utf8 fixture, ';' for 1252 fixture.\nparse(utf8)[2][1] === 'Pipe rack, \"North\"\\nsheet 2' and every row has 6 cells.\nparse(stringify(rows,{bom:false}), ',') deep-equals rows for rows with commas, quotes, newlines, ' lead'.\nstringify starts with '\\uFEFF' by default and uses '\\r\\n'."},
+            {"n": 3, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "csv tests FAIL"},
+            {"n": 4, "kind": "code", "text": "Implement io/csv.js (char-by-char state machine parser)."},
+            {"n": 5, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 6, "kind": "commit", "text": "feat(edms): csv codec with encoding and delimiter detection"}
+          ]
+        },
+        {
+          "id": "T1.4",
+          "title": "MDL import (mapping, preview, upsert)",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/io/import.js", "PortableEDMS/tests/import.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.model.*", "EDMS.csv.parse"],
+            "produces": [
+              "Import target keys: 'docNo','title','originator','docClass','targetFinal', custom field ids 'cfNN', 'new' (create custom field named after header), 'skip'.",
+              "EDMS.importer.suggestMapping(db, headers:string[]) -> {[header]: targetKey}  (case/space-insensitive match against builtin labels 'Doc No|Document No|Document Number|DocNo', 'Title', 'Originator|Vendor', 'Class|Doc Class', 'Final Status|Target', then custom field labels; else 'new')",
+              "EDMS.importer.preview(db, table:string[][], mapping) -> {creates:number, updates:number, newFields:string[], newParties:string[], errors:[{row:number, msg}]}  (does not mutate; row numbers 1-based incl. header)",
+              "EDMS.importer.apply(db, table, mapping) -> same summary; mutates db: creates new custom fields, originator parties by name (kind 'originator'), upserts documents by normDocNo; blank cells do NOT overwrite existing values; targetFinal must be in lists.finalStatus else row error; docClass 'VD'|'DD' else row error; rows with errors are skipped, others applied."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/import.test.js", "code": "suggestMapping(['Doc No','Title','Area']) -> {'Doc No':'docNo', Title:'title', Area:'new'}.\napply on fresh db with utf8 fixture -> creates 4, newFields ['Area','Discipline'] (as cf01, cf02), parties created for originators.\nRF2: second apply with docNo ' doc-001 ' and changed title -> creates 0, updates 1, db.documents.length unchanged, title updated.\nblank Title cell in re-import leaves existing title.\nrow with Final Status 'XYZ' -> errors[0].row === that row, others applied.\nimport that would exceed 50 custom fields -> preview returns error, apply creates no fields and no docs."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "import tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Implement io/import.js per interfaces."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): MDL csv import with upsert"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes", "data/data.js contains a valid empty db"]
+    },
+
+    {
+      "id": "WP2",
+      "title": "Status engine, query (filter/group/sort), exports",
+      "status": "todo",
+      "sessionBudget": "medium (~50% of a session)",
+      "dependsOn": ["WP1"],
+      "goal": "The derived status and register logic — the heart of the app — fully unit-tested.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Status engine",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/core/status.js", "PortableEDMS/tests/status.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.model.*", "EDMS.util.daysBetween"],
+            "produces": [
+              "EDMS.status.of(db, docId, asOf?:'YYYY-MM-DD'=today) -> statusResult (sharedInterfaces.statusResult)",
+              "EDMS.status.all(db, asOf?) -> {[docId]: statusResult}  (builds per-doc indexes once; must handle 10,000 docs × 5 revisions in < 1 s in Node)"
+            ]
+          },
+          "algorithm": [
+            "Consider only records with date <= asOf.",
+            "revs = doc revisions sorted by (date, then naturalCompare(rev)); latestRev = last or null.",
+            "Enabled reviewers R = those with settings.reviewers[x].enabled.",
+            "For each x in R: crsX = comment sheets by x for doc, sorted by date then by revision order; result = last crsX.result (CARRY-FORWARD across revisions: a reviewer's latest result stays in force until that reviewer returns a new sheet). pending(x) = there is an outgoing TR to settings.reviewers[x].partyId with an item for this doc whose revId has NO comment sheet from x (revision-based, not timestamp-based — RF3). sentDate/sentTrNumber = the latest such TR.",
+            "approves(code) = lists.reviewResult.find(code).approves === true.",
+            "IFI rule: if doc.targetFinal === 'IFI' and latestRev -> CLOSED, finalStatus 'IFI', finalDate = first revision date.",
+            "Else CLOSED is decided by a chronological replay (closure is sticky through re-issue, but a pending reviewer blocks the FIRST closure). Walk the distinct dates of the doc's comment sheets and outgoing-TR items up to asOf in order; after applying all records of date D compute allApprove(D) = R non-empty and every x in R has a carried result with approves(), and anyPending(D) = some x in R pending as of D. Keep a flag closed (initially false): if !closed and allApprove(D) and !anyPending(D) -> closed = true, finalDate = D; if closed and !allApprove(D) -> closed = false, finalDate = null. Result: CLOSED iff closed after the last date; finalStatus = doc.targetFinal.",
+            "Example the rule must handle: Rev A -> A:AP, B:AN; Rev B sent to BOTH A and B; B returns AP while A has not returned Rev B -> NOT closed (UNDER_REVIEW, ball 'A'), because A is pending and the doc was never closed before.",
+            "If CLOSED and a revision dated after finalDate exists -> reissuedRev = latestRev.rev; stateLabel 'Closed – <final> · re-issued Rev <rev>'; if any x pending, append ' (under review)'. Re-issue never reopens unless a later non-approving result arrives (the replay then sets closed = false).",
+            "If not CLOSED, first match wins: (a) no latestRev -> AWAIT_ORIG, ball 'Originator', sinceDate = doc.createdAt (clamped to asOf). (b) any x pending -> UNDER_REVIEW, ball = pending reviewers joined '+', sinceDate = earliest pending sentDate. (c) needing = x in R whose result is not approving; if latestRev was not sent to every x in needing (no out TR item with revId latestRev.id to x) -> WITH_CTRL, ball 'Controller', sinceDate = latestRev.date. (d) otherwise REVISE, ball 'Originator', stateLabel 'Revise – ' + distinct non-approving codes joined '/', sinceDate = latest comment sheet date.",
+            "daysWaiting = sinceDate && !closed ? daysBetween(sinceDate, asOf) : null.",
+            "lastEvent = latest dated record among REV, TR_IN, TR_OUT, CRS, RPL touching this doc."
+          ],
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/status.test.js — build scenarios with EDMS.actions (fixture builder function in the test file). Each test asserts state, ball, stateLabel and where relevant daysWaiting:", "code": "no revisions -> AWAIT_ORIG / 'Originator'.\nrev A received 2026-11-01, not sent -> WITH_CTRL / 'Controller', daysWaiting(asOf 2026-11-05) === 4.\nsent to A and B 11-02 -> UNDER_REVIEW / 'A+B'.\nA returns AP 11-10 -> UNDER_REVIEW / 'B'.\nB returns AN 11-12 -> REVISE / 'Originator' / 'Revise – AN'.\nCARRY-FORWARD: rev B received 11-20, sent to B only 11-21 -> UNDER_REVIEW / 'B'; B returns AP 11-28 -> CLOSED, finalStatus 'AFC', finalDate '2026-11-28' (A's AP from rev A carried).\nasOf '2026-11-11' on same db -> UNDER_REVIEW / 'B' (as-of replay).\nPENDING BLOCKS FIRST CLOSURE: rev A -> A AP, B AN; rev B sent to A AND B; B returns AP, A silent -> UNDER_REVIEW / 'A', closed false; then A returns AP -> CLOSED with finalDate = A's sheet date.\nRF3: TR out and CRS for same revision on the same date, entered CRS-first -> not pending.\nIFI doc with one revision -> CLOSED, 'Closed – IFI'.\nre-issue: closed doc gets rev C 12-01 -> CLOSED, reissuedRev 'C', label contains 're-issued Rev C'; then sent to A and A returns RJ -> REVISE.\nRF5: B returned RJ, A returned AP; setReviewerEnabled(db,'B',false) -> CLOSED.\nperformance: status.all on 10,000 docs × 5 revisions completes < 1000 ms."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "status tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Implement core/status.js following 'algorithm' exactly; status.all builds maps docId -> revs/crs/trItems once."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): derived status engine with carry-forward and as-of"}
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Query: field catalog, rows, filter, sort, group",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/core/query.js", "PortableEDMS/tests/query.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.status.all", "EDMS.model.partyName", "EDMS.util.naturalCompare"],
+            "produces": [
+              "EDMS.query.fieldCatalog(db) -> [{key, label, type, group:'doc'|'custom'|'status'}]. Keys: docNo, title, originator, docClass, targetFinal, cfNN..., st.rev, st.purpose, st.state, st.ball, st.days, st.A, st.B (only enabled reviewers), st.lastEvent, st.lastDate, st.finalDate.",
+              "EDMS.query.rows(db, asOf?) -> [{docId, v:{[key]: string|number|null}}]",
+              "EDMS.query.filter(rows, filters:[{key, op:'eq'|'neq'|'contains'|'in'|'empty'|'notEmpty'|'gte'|'lte', value}], search?:string) -> rows (all filters AND; search = case-insensitive contains over all string values)",
+              "EDMS.query.sort(rows, key, dir:'asc'|'desc') -> new array (naturalCompare; nulls last)",
+              "EDMS.query.group(rows, keys:string[] (max 4, throws 'GROUP_LIMIT' beyond)) -> [{key, value, label, count, children:[...]} | ...] leaf nodes carry rows:[]; blank values label '(blank)' sorted last; values sorted naturalCompare.",
+              "EDMS.query.distinctValues(rows, key) -> string[] (for filter pickers)"
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/query.test.js", "code": "fieldCatalog includes 'cf01' label 'Area' and excludes 'st.B' when B disabled.\nfilter eq Area='100' AND contains title 'pipe' returns expected docIds.\ngroup by [cf01, cf02] -> top-level counts sum to rows.length; '(blank)' last; 'U-2' before 'U-10'.\ngroup with 5 keys throws 'GROUP_LIMIT'.\nsort by st.days desc puts null last."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "query tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Implement core/query.js."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): register query - filter, sort, 4-level grouping"}
+          ]
+        },
+        {
+          "id": "T2.3",
+          "title": "Exports + sample dataset",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/io/export.js", "PortableEDMS/tests/export.test.js", "PortableEDMS/tests/fixtures/make-sample.js", "PortableEDMS/tests/fixtures/sample-data.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.query.*", "EDMS.csv.stringify", "EDMS.status.all"],
+            "produces": [
+              "EDMS.exporter.registerCsv(db, {asOf, columns:string[], groupKeys:string[], filters, search, sortKey?, sortDir?}) -> string. Columns = groupKeys first (deduped) then columns; header row = catalog labels; output is a pure table (no title lines) so Excel filters/pivots work; the as-of date goes in the filename.",
+              "EDMS.exporter.registerFilename(db, asOf) -> '<projectName>_register_<asOf>.csv' (unsafe filename chars replaced by '_')",
+              "EDMS.exporter.transmittalsCsv(db) -> string (one row per TR item: TR number, direction, date, from, to, purpose, docNo, rev)",
+              "EDMS.exporter.sheetsCsv(db) -> string (one row per CRS and RPL: type, number, date, docNo, rev, reviewer, result, answers)",
+              "tests/fixtures/make-sample.js: node script writing sample-data.js — 200 docs, 6 custom fields (Area, Unit, Discipline, Doc Type, Package, WBS), 2 vendors + designer, mixed states covering every state code; deterministic (seeded PRNG)."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/export.test.js", "code": "registerCsv with groupKeys ['cf01'] and columns ['docNo','st.state'] -> header 'Area,Doc No,State' after BOM; row count = filtered rows + 1.\nexport respects filters (only Area=100 rows).\nasOf in the past produces that date's states (reuse a status scenario).\nregisterFilename(db with projectName 'P/X: 1','2026-12-06') === 'P_X_ 1_register_2026-12-06.csv'.\ntransmittalsCsv has one line per TR item."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "export tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Implement io/export.js; write make-sample.js and run it: node PortableEDMS/tests/fixtures/make-sample.js"},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass; sample-data.js validates with validateDb -> []"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): csv exports and sample dataset"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes", "status.all perf test < 1 s"]
+    },
+
+    {
+      "id": "WP3",
+      "title": "Storage: serialize, FileFolderAdapter (lock, conflict, backups), download fallback",
+      "status": "todo",
+      "sessionBudget": "medium (~40% of a session)",
+      "dependsOn": ["WP1", "WP0.feasibilityResult"],
+      "mode": "fs-access-primary",
+      "goal": "Safe persistence behind the adapter interface; readers load without permissions, one editor writes.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Serialize + FileFolderAdapter",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/storage/serialize.js", "PortableEDMS/app/js/storage/file-folder.js", "PortableEDMS/tests/helpers/fake-fs.js", "PortableEDMS/tests/storage.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.model.migrate", "EDMS.model.validateDb", "EDMS.util.*"],
+            "produces": [
+              "EDMS.serialize.toDataJs(db) -> string ; EDMS.serialize.fromDataJs(text) -> db (throws Error{code:'BAD_FILE'} if prefix/suffix missing or JSON invalid)",
+              "EDMS.storage.FileFolderAdapter(opts:{dirHandle?, injectScript?:(url)=>Promise<void>, now?:()=>Date, sessionId?}) implements sharedInterfaces.storageAdapter",
+              "Reader load(): without dirHandle -> injectScript('data/data.js?t=' + Date.now()) then reads window.EDMS_DATA -> migrate.",
+              "Editor connect(): showDirectoryPicker({id:'portable-edms', mode:'readwrite'}) (or reuse handle from IndexedDB 'edms' store 'handles' key 'root' after requestPermission); verifies data/data.js exists in the chosen folder else throws 'WRONG_FOLDER'. With dirHandle, load() reads via file handle and records lastModified.",
+              "acquireLock({user, force}): reads data/edit.lock JSON {user, since, sessionId}; if present with other sessionId and age < 12 h and !force -> {ok:false, holder, stale:false}; age >= 12 h -> {ok:false, holder, stale:true}; otherwise write own lock -> {ok:true}.",
+              "save(db): (1) getFile().lastModified !== recorded -> reject 'CONFLICT' (RF4); (2) backup when no backup made this session or newest backup in data/backups is not from today: copy current data.js to data/backups/data-YYYYMMDD-HHMMSS.js, then delete oldest beyond 30; (3) write toDataJs(db) via createWritable; (4) record new lastModified; resolve {savedAt, backup}.",
+              "releaseLock(): delete edit.lock only if its sessionId is ours.",
+              "EDMS.storage.idb: tiny promise wrapper getHandle()/setHandle(h) (browser only; skipped in Node)."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "code", "text": "tests/helpers/fake-fs.js: FakeDir with getDirectoryHandle(name,{create}), getFileHandle(name,{create}), removeEntry(name), values() async iterator; FakeFile handle getFile() -> {text(), lastModified}, createWritable() -> {write(str), close()} bumping lastModified. Helper touchExternal(path) simulates another editor's write."},
+            {"n": 2, "kind": "test", "text": "tests/storage.test.js", "code": "fromDataJs(toDataJs(db)) deep-equals db; fromDataJs('alert(1)') throws 'BAD_FILE'.\nacquireLock twice from two adapters (different sessionId) -> second {ok:false, stale:false}; with now +13 h -> stale:true; force -> ok.\nsave writes data.js and creates exactly one backup on first save; second save same day no new backup.\nRF4: touchExternal('data/data.js') then save -> rejects code 'CONFLICT' and data.js content unchanged.\n31 existing dated backups -> after a new-day save only 30 remain, oldest removed.\nreleaseLock does not delete another session's lock."},
+            {"n": 3, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "storage tests FAIL"},
+            {"n": 4, "kind": "code", "text": "Implement serialize.js and file-folder.js; replace data/data.js with toDataJs(createEmptyDb('New project'))."},
+            {"n": 5, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 6, "kind": "commit", "text": "feat(edms): file-folder storage adapter with lock, conflict check, backups"}
+          ]
+        },
+        {
+          "id": "T3.2",
+          "title": "Download fallback adapter",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/storage/download.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.serialize.toDataJs"],
+            "produces": ["EDMS.storage.DownloadAdapter(): canWrite=true; connect() no-op; acquireLock -> {ok:true}; save(db) -> triggers download of 'data.js' via Blob + <a download>, resolves {savedAt, backup:null}; load() same as FileFolderAdapter reader load. Chosen automatically when typeof showDirectoryPicker !== 'function' or WP3.mode === 'download-fallback-primary'."]
+          },
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Implement download.js (DOM file; no Node test)."},
+            {"n": 2, "kind": "verify", "text": "Covered by smoke test in T4.1 (adapter selection) and manual check in T6.2."},
+            {"n": 3, "kind": "commit", "text": "feat(edms): download fallback storage adapter"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes"]
+    },
+
+    {
+      "id": "WP4",
+      "title": "UI shell + Register + document panel",
+      "status": "todo",
+      "sessionBudget": "large (~70% of a session)",
+      "dependsOn": ["WP2", "WP3"],
+      "goal": "A usable read-only register with grouping, filters, as-of and export; edit mode switch working end-to-end.",
+      "tasks": [
+        {
+          "id": "T4.1",
+          "title": "Shell, boot, edit mode, smoke harness",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/index.html", "PortableEDMS/app/css/edms.css", "PortableEDMS/app/js/ui/dom.js", "PortableEDMS/app/js/ui/shell.js", "PortableEDMS/app/js/app.js", "PortableEDMS/tests/smoke.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.storage.*", "EDMS.model.*", "EDMS.bus"],
+            "produces": [
+              "EDMS.ui.h(tag, attrs, ...children) -> Element; EDMS.ui.toast(msg, kind?); EDMS.ui.modal({title, body:Element, actions:[{label, primary?, onClick}]}) -> close(); EDMS.ui.confirm(msg) -> Promise<boolean>; EDMS.ui.download(filename, text, mime?)",
+              "EDMS.app.state = {db, adapter, mode:'read'|'edit', dirty:boolean, asOf:'YYYY-MM-DD', userName}",
+              "EDMS.app.commit(fn:(db)=>any) -> any — the ONLY way UI mutates data: throws 'READ_ONLY' in read mode; runs fn; marks dirty; schedules autosave (debounce 3 s); emits 'db:changed'.",
+              "EDMS.ui.registerTab({id, label, render(container)}) — tabs: register, transmittals, sheets, import, settings (import/settings hidden in read mode).",
+              "Query params: ?data=<relative path to a data.js> overrides data/data.js (used by smoke tests); ?tab=<id>.",
+              "Boot completes by setting document.body.dataset.edmsReady='1'; window.onerror/unhandledrejection set document.body.dataset.edmsError=message and show a red banner."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "tests/smoke.test.js: helper dump(query) spawns Chrome (path from env EDMS_CHROME or 'C:/Program Files/Google/Chrome/Application/chrome.exe') with --headless=new --disable-gpu --virtual-time-budget=5000 --dump-dom file:///<abs>/PortableEDMS/index.html?<query>; skip test if Chrome missing.", "code": "dump('data=tests/fixtures/sample-data.js') contains 'data-edms-ready=\"1\"' and not 'data-edms-error'.\ncontains the project name from sample-data.\ndump('data=tests/fixtures/missing.js') shows the 'No database found' message, not a crash."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "smoke tests FAIL"},
+            {"n": 3, "kind": "code", "text": "index.html: header (#hdr), tab bar (#tabs), main (#view), side panel (#panel), toast host; script tags in order: core/ns, core/model, core/numbering, core/actions, core/status, core/query, io/csv, io/import, io/export, storage/serialize, storage/file-folder, storage/download, ui/dom, ui/shell, ui/register, ui/doc-panel, ui/transmittals, ui/sheets, ui/import-view, ui/settings, app.js. Shell header: project name, mode badge, buttons [Edit]/[Done editing], [Reload], save status ('Saved 14:02' / 'Unsaved changes' / 'Conflict – reload'). Edit flow: ask user name once (localStorage 'edms.user'), adapter.connect(), acquireLock (if held: modal showing holder + since, offer 'Open read-only' or, if stale, 'Take over'), reload data from file handle. 'Done editing' saves then releaseLock. beforeunload warns if dirty. CONFLICT on save -> banner with 'Reload' (loses unsaved changes, confirm first) and 'Download my version' (DownloadAdapter)."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "commit", "text": "feat(edms): app shell, boot, edit mode and smoke tests"}
+          ]
+        },
+        {
+          "id": "T4.2",
+          "title": "Register tab",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/register.js"], "modify": ["PortableEDMS/app/css/edms.css", "PortableEDMS/tests/smoke.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.query.*", "EDMS.exporter.*", "EDMS.app.state", "EDMS.ui.*"],
+            "produces": [
+              "View state persisted in localStorage 'edms.view' {groupKeys, filters, search, columns, sortKey, sortDir} — saved per browser, not in data.js.",
+              "Saved views: settings.views [{name, groupKeys, filters, columns}] stored in db (editor saves, readers pick). Add 'views' to model.migrate defaults.",
+              "Emits 'doc:open' {docId} when a row is clicked."
+            ]
+          },
+          "steps": [
+            {"n": 1, "kind": "test", "text": "Add smoke tests:", "code": "dump('data=tests/fixtures/sample-data.js&tab=register&group=cf01,cf03') contains 'class=\"grp-row\"' rows and the total '200 documents'.\ndump('...&filter=cf01:eq:100') shows a count smaller than 200 and equal to the count computed by EDMS.query in Node for the same filter."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "new smoke tests FAIL"},
+            {"n": 3, "kind": "code", "text": "Toolbar: 4 group-by selects (catalog fields; choosing '—' clears levels below), filter chips (+ add: field, op, value with distinctValues picker), search box (debounce 200 ms), as-of date input (default today), column chooser (checkbox list grouped doc/custom/status), saved-views dropdown, [Export register] [Export transmittals] [Export sheets]. Table: sticky header, click header to sort, group rows collapsible with counts (collapsed by default when > 500 rows), status cell colored by state (CLOSED green, REVISE amber, UNDER_REVIEW blue, WITH_CTRL purple, AWAIT_ORIG grey), days > 14 in bold red. URL params group/filter applied at boot for smoke tests. Render only expanded groups; leaf rendering chunked by 300 rows."},
+            {"n": 4, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 5, "kind": "verify", "text": "Manual: open index.html?data=tests/fixtures/sample-data.js in Chrome, group by 4 levels, filter, export; open the CSV in Excel — columns and non-Latin text correct."},
+            {"n": 6, "kind": "commit", "text": "feat(edms): register with 4-level grouping, filters, as-of and export"}
+          ]
+        },
+        {
+          "id": "T4.3",
+          "title": "Document panel",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/doc-panel.js"], "modify": ["PortableEDMS/app/css/edms.css"]},
+          "interfaces": {
+            "consumes": ["EDMS.status.of", "EDMS.model.*", "EDMS.actions.addRevisionOnly", "EDMS.app.commit", "'doc:open' event"],
+            "produces": ["EDMS.ui.docPanel.open(docId) / close()"]
+          },
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Panel shows: header (docNo, title, status badge, ball, days); fields (builtin + all custom; editable inputs in edit mode by field type, saved through app.commit); timeline grouped by revision, newest first, each event line 'date · type · number · party · result' with file link (href = relative path, target=_blank; show path as text if missing); [Add revision] in edit mode; [New document] button in register toolbar opens an empty panel (edit mode). Delete document allowed only with no revisions (model throws IN_USE -> toast)."},
+            {"n": 2, "kind": "test", "text": "Smoke: dump('data=...&doc=<a known docNo from sample>') contains that doc's timeline entries count."},
+            {"n": 3, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 4, "kind": "commit", "text": "feat(edms): document panel with timeline and field editing"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes", "Manual: edit mode on a local copy saves, backup created, second tab gets CONFLICT on save"]
+    },
+
+    {
+      "id": "WP5",
+      "title": "Transmittals, sheets, import wizard, settings",
+      "status": "todo",
+      "sessionBudget": "large (~70% of a session)",
+      "dependsOn": ["WP4"],
+      "goal": "All data entry the controller needs.",
+      "tasks": [
+        {
+          "id": "T5.1",
+          "title": "Transmittals tab + 4 entry forms",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/transmittals.js"], "modify": ["PortableEDMS/app/css/edms.css", "PortableEDMS/tests/smoke.test.js"]},
+          "interfaces": {
+            "consumes": ["EDMS.actions.*", "EDMS.numbering.nextNumber", "EDMS.app.commit", "register selection (EDMS.ui.register.selectedDocIds())"],
+            "produces": ["EDMS.ui.transmittals.openForm(kind:'fromOriginator'|'toReviewers'|'fromReviewer'|'toOriginator', preset?:{docIds})", "EDMS.ui.register.selectedDocIds() -> string[] (add row checkboxes to register in this task)"]
+          },
+          "steps": [
+            {"n": 1, "kind": "code", "text": "List: all TRs newest first, columns number/direction/date/from/to/purpose/#docs/file; filter in/out and party; click -> modal with items. Edit mode buttons: [Receive from originator] [Send to reviewers] [Receive comments] [Forward to originator]. Each form: number (prefilled nextNumber, editable), date (today), party, purpose, file path, notes, item grid. Item picker: type-ahead on docNo/title + 'add selected from register'. fromOriginator item columns: rev, purpose, file, reply sheet (checkbox → number auto, pick CRS ids it answers from that doc's open comment sheets). toReviewers: checkboxes A/B (disabled reviewers hidden), revision defaults to latest. fromReviewer: per item result select (lists.reviewResult) + CRS number auto + file. toOriginator: preset items = docs currently REVISE for that originator. Submit calls the action inside app.commit; action errors shown inline, form stays open."},
+            {"n": 2, "kind": "test", "text": "Smoke: dump('data=...&tab=transmittals') lists the sample's TR count."},
+            {"n": 3, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 4, "kind": "verify", "text": "Manual on a local copy in edit mode: run one full cycle for a doc (receive rev A → send A+B → A AP, B AN → receive rev B → send B → B AP); register shows Closed – <final>."},
+            {"n": 5, "kind": "commit", "text": "feat(edms): transmittal register and entry forms"}
+          ]
+        },
+        {
+          "id": "T5.2",
+          "title": "Sheets tab",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/sheets.js"]},
+          "interfaces": {"consumes": ["EDMS.model.*", "EDMS.status.all"], "produces": []},
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Two sub-lists: Comment sheets (number, date, doc, rev, reviewer, result, answered-by RPL number or 'open'), Reply sheets (number, date, doc, new rev, answers). Filter 'open only' = CRS with non-approving result not referenced by any RPL. Edit mode: edit date/result/file, delete (IN_USE guarded)."},
+            {"n": 2, "kind": "test", "text": "Smoke: dump('data=...&tab=sheets') shows counts matching sample's commentSheets/replySheets lengths."},
+            {"n": 3, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 4, "kind": "commit", "text": "feat(edms): comment and reply sheet registers"}
+          ]
+        },
+        {
+          "id": "T5.3",
+          "title": "Import wizard",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/import-view.js"]},
+          "interfaces": {"consumes": ["EDMS.csv.*", "EDMS.importer.*", "EDMS.app.commit"], "produces": []},
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Step 1: file input (.csv,.txt) read as ArrayBuffer; encoding select (Auto, UTF-8, Windows-1252 Western, Windows-1256 Arabic/Persian, Windows-1251 Cyrillic) re-decodes live; delimiter select (Auto/,/;/Tab); first 10 rows preview. Step 2: mapping table header → target select (builtins, existing custom fields, 'New custom field', 'Skip'), prefilled by suggestMapping. Step 3: preview summary (creates/updates/new fields/new parties/errors with row numbers) → [Import] runs apply in app.commit → toast summary; link to download error rows as CSV."},
+            {"n": 2, "kind": "verify", "text": "Manual: import tests/fixtures/mdl-1252-semicolon.csv with Auto → 'Café' shown correctly (UTF-8 fails, falls back to 1252) and ';' detected; switching encoding to UTF-8 shows replacement chars; re-import same file → 0 creates."},
+            {"n": 3, "kind": "commit", "text": "feat(edms): csv import wizard"}
+          ]
+        },
+        {
+          "id": "T5.4",
+          "title": "Settings tab",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/app/js/ui/settings.js"]},
+          "interfaces": {"consumes": ["EDMS.model.setReviewerEnabled", "EDMS.model.addCustomField", "EDMS.model.removeCustomField", "EDMS.app.commit"], "produces": []},
+          "steps": [
+            {"n": 1, "kind": "code", "text": "Sections: Project name; Reviewers A/B (name, enabled toggle — LAST_REVIEWER error shown inline, party link); Parties (add/rename/kind; delete guarded IN_USE); Code lists (finalStatus, issuePurpose, reviewResult with 'counts as approval' checkbox; removing a code in use is refused with count of uses); Custom fields (≤50, label, type, list options; counter 'n / 50'); Numbering patterns with live 'next: TR-OUT-0013' preview; Saved views (rename/delete); Backups info (folder path, count) and [Download full database] (DownloadAdapter)."},
+            {"n": 2, "kind": "verify", "text": "Manual: disable B → register states recompute immediately; try disabling A too → refused."},
+            {"n": 3, "kind": "commit", "text": "feat(edms): settings"}
+          ]
+        }
+      ],
+      "exitCriteria": ["node --test PortableEDMS/tests/ passes", "Manual full-cycle check in T5.1 passes"]
+    },
+
+    {
+      "id": "WP6",
+      "title": "Hardening, docs, acceptance on the real share",
+      "status": "todo",
+      "sessionBudget": "small (~30% of a session)",
+      "dependsOn": ["WP5"],
+      "goal": "Ready for daily use; upgrade path to option B documented.",
+      "tasks": [
+        {
+          "id": "T6.1",
+          "title": "README + upgrade note",
+          "status": "todo",
+          "files": {"create": ["PortableEDMS/README.md"]},
+          "interfaces": {"consumes": [], "produces": []},
+          "steps": [
+            {"n": 1, "kind": "code", "text": "README sections: What it is; Folder layout; Setting up the share (team: Read, controller: Modify — Windows steps); Daily use for the controller (Edit, forms, Done editing); Readers (open index.html, Reload); CSV import tips (Excel 'CSV UTF-8' recommended); Backups and restore (copy a backup over data/data.js); Troubleshooting (lock held, conflict, browser not supported); Upgrading to a LAN server (implement EDMS.storage.HttpAdapter with the same 5 methods, PocketBase/Python+SQLite sketch, data.js JSON imports as-is)."},
+            {"n": 2, "kind": "commit", "text": "docs(edms): user guide and upgrade path"}
+          ]
+        },
+        {
+          "id": "T6.2",
+          "title": "Acceptance on the real shared folder",
+          "status": "todo",
+          "files": {"modify": []},
+          "interfaces": {"consumes": [], "produces": []},
+          "steps": [
+            {"n": 1, "kind": "user", "text": "User copies PortableEDMS/ (without tests/ and tools/) to the share and runs the checklist: (1) import their real MDL CSV; (2) one full review cycle with both reviewers; (3) carry-forward case (A AP, B AN → new rev to B only → B AP → Closed); (4) IFI document closes on receipt; (5) reader PC opens index.html, sees changes after Reload, cannot edit; (6) second editor attempt sees lock holder; (7) group by 4 fields and export, open in Excel; (8) as-of export for last month; (9) backup files appear in data/backups."},
+            {"n": 2, "kind": "verify", "run": "node --test PortableEDMS/tests/", "expected": "all pass"},
+            {"n": 3, "kind": "code", "text": "Fix issues found (each with a regression test where logic is involved)."},
+            {"n": 4, "kind": "commit", "text": "fix(edms): acceptance fixes"}
+          ]
+        }
+      ],
+      "exitCriteria": ["User-run checklist all pass", "node --test PortableEDMS/tests/ passes"]
+    }
+  ],
+
+  "specCoverage": {
+    "CSV import of MDL": ["T1.3", "T1.4", "T5.3"],
+    "Revisions": ["T1.1", "T1.2", "T4.3"],
+    "Transmittals in/out, one-to-many docs": ["T1.2", "T5.1"],
+    "Comment sheets and reply sheets with dates": ["T1.2", "T5.2"],
+    "Workflow: parallel independent reviewers, carry-forward, AN middle state, IFI final, re-issue optional": ["T2.1"],
+    "Reviewer A/B switchable, never both off": ["T1.1", "T2.1", "T5.4"],
+    "50 custom fields": ["T1.1", "T1.4", "T5.4"],
+    "Filter + group up to 4 levels": ["T2.2", "T4.2"],
+    "Export latest status any time / as of date": ["T2.3", "T4.2"],
+    "Shared folder, read-only viewers, single editor, lock, conflict, backups": ["T0.1", "T3.1", "T3.2", "T4.1"],
+    "Upgradeable to option B (storage adapter)": ["T3.1", "T6.1"],
+    "File links to PDFs": ["T4.3", "T5.1"]
+  }
+}
