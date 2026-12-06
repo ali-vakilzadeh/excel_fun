@@ -650,7 +650,11 @@
         "Ruling (beyond the plan): picker buttons 'Add all with controller' (Send to reviewers) and 'Add all pending with this reviewer' (Receive comments), next to the plan's 'Add all to revise' (Forward to originator; it also fills itself when the originator is picked and no items were added by hand). Receive from originator suggests the next revision (A->B, 09->10) and ticks a reply sheet answering the document's open comment sheets when it has any; both can be changed. Reply sheets get no file field in this form (edit the file on the Sheets tab). Cost if wrong: none.",
         "Ruling (beyond the plan): the transmittal detail dialog has Delete transmittal in edit mode, guarded by the model's IN_USE rule (a TR with received revisions or sheets cannot be deleted), so a wrong outgoing TR can be corrected. Doc numbers in the dialog open the document panel. Cost if wrong: none.",
         "Register: in edit mode a checkbox column ticks documents (EDMS.ui.register.selectedDocIds(), setSelected); the header box ticks every row shown; the ticks survive re-renders and filters; a toolbar group shows 'n ticked', Clear, and 'Send to reviewers…'. Read mode shows no checkboxes. Clicking a checkbox does not open the panel.",
-        "Finding (tooling, again): a doubled backslash before d in a new smoke-test regex string reached the file as a single one, so the regex matched a plain d. The test failed and the line was rewritten with [0-9]. Every changed file was scanned for control characters: clean."
+        "Finding (tooling, again): a doubled backslash before d in a new smoke-test regex string reached the file as a single one, so the regex matched a plain d. The test failed and the line was rewritten with [0-9]. Every changed file was scanned for control characters: clean.",
+        "T5.2 done (commit: 'feat(edms): comment and reply sheet registers'). New ui/sheets.js: two sub-lists behind switch buttons (#crs-count and #rpl-count carry data-count), newest first. Comment sheets show 'Answered by' (reply numbers), 'open' in red, or nothing for an approving result; 'Open only' keeps non-approving sheets that no reply answers, using the approves flags of the settings list. Pure helpers crsRows, rplRows, crsPatch and rplPatch are tested in tests/sheets.test.js (4 tests). The smoke test counts all 308 comment sheets and 70 reply sheets of the sample; it failed before the script tag was added.",
+        "T5.2 checked in headless Chrome over file:// (CDP, download adapter, not a person): Open only gave 65 of 308. In edit mode a row opens Comment sheet <number> with Date, Result and File. Delete of a sheet that a reply answers was refused inline ('CRS-0005 cannot be deleted: a reply sheet answers it...') and the sheet stayed. Changing its result to AP saved and marked the data dirty; a blank date was refused inline. Reply sheets listed 70 of 70. No error attribute.",
+        "Ruling: in read mode a sheet row opens its document panel; in edit mode it opens the edit dialog (date, result, file; reply sheets date and file) with Delete. Number, document and revision are not editable here; a wrong one is fixed by deleting the sheet and entering it again. Cost if wrong: one more step for a wrong number.",
+        "Ruling: the list is a plain table of every row (308 here). Like the transmittal list it is not chunked; a project with several thousand sheets may render slowly. Cost if wrong: a slow tab switch on very large projects."
       ],
       "notesFromEarlierPackages": [
         "From WP1 (import wizard, RF1): decode 'auto' tries strict UTF-8 and falls back to windows-1252. A Persian or Arabic file saved by Excel as ANSI (windows-1256) is not detected automatically and will show garbled text, so the wizard needs an encoding dropdown (Auto, UTF-8, windows-1252, windows-1256, UTF-16LE) that re-decodes and re-previews.",
@@ -686,7 +690,7 @@
         {
           "id": "T5.2",
           "title": "Sheets tab",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/ui/sheets.js"]},
           "interfaces": {"consumes": ["EDMS.model.*", "EDMS.status.all"], "produces": []},
           "steps": [

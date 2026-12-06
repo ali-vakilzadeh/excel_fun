@@ -124,3 +124,13 @@ test("smoke: the transmittals tab lists every transmittal of the sample", { skip
   assert.equal((html.match(/class="doc-row tr-row"/g) || []).length, want);
   assert.ok(html.includes(want + " transmittals"));
 });
+
+test("smoke: the sheets tab counts every comment and reply sheet of the sample", { skip }, () => {
+  const html = dump(SAMPLE + "&tab=sheets");
+  ready(html);
+  const db = sampleDb();
+  assert.ok(db.commentSheets.length > 100 && db.replySheets.length > 10);
+  assert.equal(countAttr(html, "crs-count"), db.commentSheets.length);
+  assert.equal(countAttr(html, "rpl-count"), db.replySheets.length);
+  assert.equal((html.match(/class="doc-row sheet-row crs-row"/g) || []).length, db.commentSheets.length);
+});
