@@ -107,3 +107,20 @@ test("smoke: ?doc= opens the panel with every history entry of that document", {
   assert.equal((html.match(/class="tl-event[^"]*" data-type=/g) || []).length, want);
   assert.ok(html.includes("<h2>" + doc.docNo + "</h2>"));
 });
+
+// ---- transmittals, sheets -------------------------------------------------------------
+function countAttr(html, id) {
+  const m = new RegExp('id="' + id + '"[^>]*data-count="([0-9]+)"').exec(html) || new RegExp('data-count="([0-9]+)"[^>]*id="' + id + '"').exec(html);
+  assert.ok(m, "no #" + id + " count in the page");
+  return Number(m[1]);
+}
+
+test("smoke: the transmittals tab lists every transmittal of the sample", { skip }, () => {
+  const html = dump(SAMPLE + "&tab=transmittals");
+  ready(html);
+  const want = sampleDb().transmittals.length;
+  assert.ok(want > 100);
+  assert.equal(countAttr(html, "tr-count"), want);
+  assert.equal((html.match(/class="doc-row tr-row"/g) || []).length, want);
+  assert.ok(html.includes(want + " transmittals"));
+});

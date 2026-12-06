@@ -638,9 +638,20 @@
     {
       "id": "WP5",
       "title": "Transmittals, sheets, import wizard, settings",
-      "status": "todo",
+      "status": "in_progress",
       "sessionBudget": "large (~70% of a session)",
       "dependsOn": ["WP4"],
+      "executionLog": [
+        "2026-12-07 session: WP5 executed natively on main, test-first, tasks committed in order T5.1, T5.2, T5.3, T5.4. Progress, rulings and notes are recorded here (no separate ledger).",
+        "T5.1 done (commit: 'feat(edms): transmittal register and entry forms'). New ui/transmittals.js: the register (newest first, filter by direction and party, #tr-count[data-count], click a row for its items, Export transmittals) and the four forms as wide modals. Pure helpers are tested in tests/transmittals.test.js: listRows, buildArgs, revisionsOf, latestRevId, pendingRevId, pendingWith, withController, revisePreset, openCrs, suggestNextRev. Smoke test: the transmittals tab lists all 659 sample transmittals; it failed with the script tag removed.",
+        "T5.1 exit check 'manual full cycle': automated twice. (1) tests/transmittals.test.js 'full cycle through the form path' builds every step with the forms' buildArgs, runs it through EDMS.actions and ends at stateLabel 'Closed – AFC'. (2) A CDP run in headless Chrome on file:// (download adapter swapped in from the console, name prompt stubbed, so no person and no folder picker) clicked through the real forms for a new document: receive rev A (rev A suggested) -> send A+B (TR-OUT-0238/0239 prefilled) -> A AP -> B AN (Revise – AN) -> forward to originator (the preset filled every REVISE document of that originator; the others were removed) -> receive rev B (B suggested, reply sheet ticked, answering B's open CRS) -> send to B only -> B AP. The register row showed 'Closed – AFC' and validateDb gave 0 errors. A document with no revision on Send to reviewers kept the form open with 'NOREV-1 has no revision yet'. No person has clicked these forms yet.",
+        "Ruling: sendToReviewers accepts numbers {A?, B?} so the form's number fields can be edited, as the plan's step asks for every form; blank means automatic, and a taken number fails the whole action (DUPLICATE, nothing added). Test added to actions.test.js. Cost if wrong: none; callers that omit numbers behave as before.",
+        "Ruling: the form presets are computed as of the form's date, not the register's as-of date. Receive comments defaults each item to the revision still pending with that reviewer (pendingRevId, the status engine's rule), which is not always the latest revision. Send to reviewers and Forward to originator default to the latest revision received by the form's date. The forms refuse a document with no revision, or a document listed twice, before the action runs. Cost if wrong: one more click to pick another revision.",
+        "Ruling (beyond the plan): picker buttons 'Add all with controller' (Send to reviewers) and 'Add all pending with this reviewer' (Receive comments), next to the plan's 'Add all to revise' (Forward to originator; it also fills itself when the originator is picked and no items were added by hand). Receive from originator suggests the next revision (A->B, 09->10) and ticks a reply sheet answering the document's open comment sheets when it has any; both can be changed. Reply sheets get no file field in this form (edit the file on the Sheets tab). Cost if wrong: none.",
+        "Ruling (beyond the plan): the transmittal detail dialog has Delete transmittal in edit mode, guarded by the model's IN_USE rule (a TR with received revisions or sheets cannot be deleted), so a wrong outgoing TR can be corrected. Doc numbers in the dialog open the document panel. Cost if wrong: none.",
+        "Register: in edit mode a checkbox column ticks documents (EDMS.ui.register.selectedDocIds(), setSelected); the header box ticks every row shown; the ticks survive re-renders and filters; a toolbar group shows 'n ticked', Clear, and 'Send to reviewers…'. Read mode shows no checkboxes. Clicking a checkbox does not open the panel.",
+        "Finding (tooling, again): a doubled backslash before d in a new smoke-test regex string reached the file as a single one, so the regex matched a plain d. The test failed and the line was rewritten with [0-9]. Every changed file was scanned for control characters: clean."
+      ],
       "notesFromEarlierPackages": [
         "From WP1 (import wizard, RF1): decode 'auto' tries strict UTF-8 and falls back to windows-1252. A Persian or Arabic file saved by Excel as ANSI (windows-1256) is not detected automatically and will show garbled text, so the wizard needs an encoding dropdown (Auto, UTF-8, windows-1252, windows-1256, UTF-16LE) that re-decodes and re-previews.",
         "From WP1: the mapping is keyed by header text, so two columns with identical headers share one mapping entry. If a builtin is mapped twice, the import reports 'Two columns are mapped to ...'. The wizard should warn about duplicate headers.",
@@ -658,7 +669,7 @@
         {
           "id": "T5.1",
           "title": "Transmittals tab + 4 entry forms",
-          "status": "todo",
+          "status": "done",
           "files": {"create": ["portable-edms/app/js/ui/transmittals.js"], "modify": ["portable-edms/app/css/edms.css", "portable-edms/tests/smoke.test.js"]},
           "interfaces": {
             "consumes": ["EDMS.actions.*", "EDMS.numbering.nextNumber", "EDMS.app.commit", "register selection (EDMS.ui.register.selectedDocIds())"],

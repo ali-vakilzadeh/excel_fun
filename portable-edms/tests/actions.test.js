@@ -139,3 +139,14 @@ test("forwardToOriginator and addRevisionOnly", () => {
   assert.equal(rev.trInId, null);
   assert.equal(code(() => t.A.forwardToOriginator(t.db, { date: "2026-11-12", items: [{ docId: t.d1.id, revId: r.revisions[0].id }] })), "REQUIRED");
 });
+
+test("sendToReviewers: numbers per reviewer can be given (the form's editable numbers); blanks are automatic", () => {
+  const t = fresh();
+  const r = receive2(t);
+  const items = [{ docId: t.d1.id, revId: r.revisions[0].id }];
+  const trs = t.A.sendToReviewers(t.db, { reviewers: ["A", "B"], date: "2026-11-02", items, numbers: { A: "TR-OUT-0050", B: " " } });
+  assert.deepStrictEqual(plain(trs.map((x) => x.number)), ["TR-OUT-0050", "TR-OUT-0051"]);
+  const before = t.db.transmittals.length;
+  assert.equal(code(() => t.A.sendToReviewers(t.db, { reviewers: ["A", "B"], date: "2026-11-03", items, numbers: { A: "TR-OUT-0060", B: "tr-out-0050" } })), "DUPLICATE");
+  assert.equal(t.db.transmittals.length, before, "nothing added when one number is taken");
+});

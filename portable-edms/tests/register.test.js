@@ -42,3 +42,14 @@ test("register: normalizeView of nothing is the default view", () => {
   const v = R.normalizeView(null, cat);
   assert.deepStrictEqual(plain(v), { groupKeys: [], filters: [], search: "", columns: plain(R.DEFAULT_COLUMNS), sortKey: "docNo", sortDir: "asc" });
 });
+
+test("register: selectedDocIds keeps ticked documents that still exist, in register order", () => {
+  const { E, R } = fresh();
+  const db = E.model.createEmptyDb("P");
+  const d1 = E.model.add(db, "documents", { docNo: "D-1" });
+  const d2 = E.model.add(db, "documents", { docNo: "D-2" });
+  R.setSelected([d2.id, "doc_gone", d1.id]);
+  assert.deepStrictEqual(plain(R.selectedDocIds(db)), [d1.id, d2.id]);
+  R.setSelected([]);
+  assert.deepStrictEqual(plain(R.selectedDocIds(db)), []);
+});

@@ -43,7 +43,7 @@
     setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, kind === "info" ? 4000 : 8000);
   }
 
-  // modal({title, body: Element|string, actions: [{label, primary?, onClick(close)}], onClose}) -> close()
+  // modal({title, body: Element|string, actions: [{label, primary?, onClick(close)}], onClose, wide?}) -> close()
   function modal(o) {
     var doc = g.document;
     var prevFocus = doc.activeElement;
@@ -64,7 +64,7 @@
       return h("button", { type: "button", class: a.primary ? "btn btn-primary" : "btn",
         onclick: function () { if (a.onClick) a.onClick(close); else close(); } }, a.label);
     });
-    box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": o.title || "Dialog" },
+    box = h("div", { class: o.wide ? "modal modal-wide" : "modal", role: "dialog", "aria-modal": "true", "aria-label": o.title || "Dialog" },
       o.title ? h("h2", { class: "modal-title" }, o.title) : null,
       h("div", { class: "modal-body" }, o.body || null),
       h("div", { class: "modal-actions" }, buttons));

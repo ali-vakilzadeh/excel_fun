@@ -74,7 +74,7 @@
     });
   }
 
-  // One outgoing TR per reviewer.
+  // One outgoing TR per reviewer. a.numbers {A?, B?} overrides the automatic numbers.
   function sendToReviewers(db, a) {
     needDate(a.date);
     needItems(a.items);
@@ -85,9 +85,10 @@
       if (!r.enabled) throw err("REVIEWER_DISABLED", "Reviewer " + k + " (" + r.name + ") is switched off");
     });
     return model.batch(db, function () {
-      var reserved = [];
+      var reserved = [], given = a.numbers || {};
+      keys.forEach(function (k) { if (!isBlank(given[k])) reserved.push(String(given[k]).trim()); });
       return keys.map(function (k) {
-        var num = numbering.nextNumber(db, "trOut", reserved);
+        var num = isBlank(given[k]) ? numbering.nextNumber(db, "trOut", reserved) : String(given[k]).trim();
         reserved.push(num);
         return model.add(db, "transmittals", {
           number: num, direction: "out", date: a.date, fromId: model.controllerId(db),

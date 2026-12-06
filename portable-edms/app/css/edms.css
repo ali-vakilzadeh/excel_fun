@@ -172,6 +172,31 @@ body[data-mode="edit"] .panel { border-left-color: var(--signal); }
 .toast-warn { border-left-color: var(--signal); }
 .toast-error { border-left-color: var(--late); }
 
+/* ---- lists and entry forms (transmittals, sheets, import, settings) ---- */
+table.reg th.sel, table.reg td.sel { width: 26px; padding-right: 0; cursor: default; }
+.ticks .n { color: var(--ink); font-weight: 600; }
+.modal-wide { width: min(1040px, 96vw); max-height: 86vh; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; }
+.frow { display: block; }
+.frow .input, .frow .select { width: 100%; }
+.rev-pick .rev-line { display: grid; grid-template-columns: 1fr 9em; gap: 6px; align-items: center; margin-bottom: 4px; }
+.form-sub { font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--steel); margin: 14px 0 6px; }
+.picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.picker .input { width: 14em; }
+.modal-body table.items { margin-top: 4px; }
+table.items td { white-space: normal; vertical-align: top; max-width: none; }
+table.items .input, table.items .select { width: 100%; min-width: 5em; }
+.sub { color: var(--ink-soft); font-size: 12px; }
+.check { display: block; font-size: 12px; }
+.empty-items { padding: 10px 0; }
+.form-error { margin-top: 10px; padding: 6px 10px; background: #fbe3e1; color: #7d1a14; border-left: 4px solid var(--late); }
+.linkish { border: 0; background: transparent; padding: 0; color: var(--focus); text-decoration: underline; cursor: pointer; }
+.sec { padding: 12px 16px; border-bottom: 1px solid var(--rule); background: #fff; }
+.sec h2 { font-family: var(--display); font-size: 16px; font-weight: 600; margin: 0 0 8px; color: var(--steel); }
+.view-scroll { flex: 1 1 auto; overflow: auto; min-height: 0; }
+.inline-error { color: var(--late); font-weight: 600; margin-left: 8px; }
+.ok-note { color: var(--closed); margin-left: 8px; }
+
 @media (max-width: 900px) {
   .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 5; }
 }

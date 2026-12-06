@@ -71,6 +71,8 @@
   var openKeysSig = "";
   var activeViewName = "";
   var selectedDocId = null;
+  var ticked = new Set();     // doc ids ticked in edit mode (row checkboxes); survives re-renders
+  var lastRows = [];          // rows of the current render (for 'tick all shown')
   var renderToken = 0;
   var searchTimer = null;
   var els = {};               // toolbar/table elements of the current render
@@ -138,9 +140,33 @@
     return h("td", text.length > 40 ? { title: text } : null, text);
   }
 
+  function ticking() { return st().mode === "edit"; }
+
   function docRow(r) {
     return h("tr", { class: "doc-row", "data-doc": r.docId, "aria-selected": r.docId === selectedDocId ? "true" : null },
+      ticking() ? h("td", { class: "sel" }, h("input", { type: "checkbox", class: "tick", checked: ticked.has(r.docId), "aria-label": "Tick " + (r.v.docNo || "") })) : null,
       view.columns.map(function (k) { return cellFor(k, r); }));
+  }
+
+  // Ticked ids that still exist, in register (db) order.
+  function selectedDocIds(db) {
+    db = db || st().db;
+    if (!db) return [];
+    return db.documents.filter(function (d) { return ticked.has(d.id); }).map(function (d) { return d.id; });
+  }
+  function setSelected(ids) { ticked = new Set(ids || []); paintTickCount(); }
+  function paintTickCount() {
+    if (!els.ticks) return;
+    var n = selectedDocIds().length;
+    els.ticks.hidden = !n;
+    ui.clear(els.ticks.querySelector(".n")).appendChild(g.document.createTextNode(n + " ticked"));
+  }
+  function syncTickAll() {
+    var all = els.wrap && els.wrap.querySelector("input.tick-all");
+    if (!all) return;
+    var n = lastRows.filter(function (r) { return ticked.has(r.docId); }).length;
+    all.checked = n > 0 && n === lastRows.length;
+    all.indeterminate = n > 0 && n < lastRows.length;
   }
 
   // Flattens the visible part of the tree into render items: {group: node, depth, path} or {row}.
@@ -164,7 +190,7 @@
   function groupRow(it, cat, ncols) {
     var n = it.group;
     return h("tr", { class: "grp-row", "data-depth": it.depth, "data-path": it.path, "aria-expanded": open[it.path] ? "true" : "false" },
-      h("td", { colspan: ncols, style: { paddingLeft: (8 + it.depth * 18) + "px" } },
+      h("td", { colspan: ncols + (ticking() ? 1 : 0), style: { paddingLeft: (8 + it.depth * 18) + "px" } },
         h("span", { class: "twisty", "aria-hidden": "true" }, open[it.path] ? "▾" : "▸"),
         h("span", { class: "grp-key" }, labelOf(n.key, cat)),
         n.label,
@@ -172,7 +198,8 @@
   }
 
   function renderHead(cat) {
-    return h("thead", null, h("tr", null, view.columns.map(function (k) {
+    return h("thead", null, h("tr", null, ticking() ? h("th", { class: "sel", scope: "col" },
+      h("input", { type: "checkbox", class: "tick-all", "aria-label": "Tick all shown documents" })) : null, view.columns.map(function (k) {
       var sorted = view.sortKey === k;
       return h("th", { scope: "col", "data-key": k, "aria-sort": sorted ? (view.sortDir === "desc" ? "descending" : "ascending") : null,
         title: "Sort by " + labelOf(k, cat) }, labelOf(k, cat));
@@ -188,6 +215,7 @@
     var sig = view.groupKeys.join(",");
     if (sig !== openKeysSig) { open = {}; openKeysSig = sig; }
     var items = visibleItems(res.tree, res.rows, res.rows.length > COLLAPSE_OVER);
+    lastRows = res.rows;
 
     var filtered = view.filters.length > 0 || view.search.trim() !== "";
     var count = els.count;
@@ -222,13 +250,28 @@
         tbody.appendChild(frag);
         if (i === 1 || leaves) wrap.scrollTop = keepScroll;
         if (i < items.length) setTimeout(step, 0);
-        else resolve();
+        else { syncTickAll(); resolve(); }
       }
       step();
     });
   }
 
   function onTableClick(e) {
+    if (e.target.classList && e.target.classList.contains("tick-all")) {
+      lastRows.forEach(function (r) { if (e.target.checked) ticked.add(r.docId); else ticked.delete(r.docId); });
+      var boxes = els.wrap.querySelectorAll("input.tick");
+      for (var b = 0; b < boxes.length; b++) boxes[b].checked = e.target.checked;
+      paintTickCount();
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains("tick")) {
+      var row = e.target.closest("tr.doc-row");
+      if (row) { if (e.target.checked) ticked.add(row.getAttribute("data-doc")); else ticked.delete(row.getAttribute("data-doc")); }
+      paintTickCount();
+      syncTickAll();
+      return;
+    }
+    if (e.target.closest("td.sel, th.sel")) return;
     var th = e.target.closest("th[data-key]");
     if (th) {
       var k = th.getAttribute("data-key");
@@ -476,12 +519,25 @@
       h("div", { class: "tb-group" }, h("label", { class: "tb-label" }, "As of"), asOf),
       h("div", { class: "tb-group" }, h("button", { type: "button", class: "btn btn-small", onclick: function () { columnsDialog(cat); } }, "Columns")),
       viewsBar()];
+    if (ticking()) {
+      els.ticks = h("div", { class: "tb-group ticks", hidden: true }, h("span", { class: "n" }),
+        h("button", { type: "button", class: "btn btn-small", onclick: function () {
+          setSelected([]);
+          var boxes = els.wrap.querySelectorAll("input.tick, input.tick-all");
+          for (var b = 0; b < boxes.length; b++) { boxes[b].checked = false; boxes[b].indeterminate = false; }
+        } }, "Clear"),
+        ui.transmittals ? h("button", { type: "button", class: "btn btn-small", onclick: function () {
+          ui.transmittals.openForm("toReviewers", { docIds: selectedDocIds() });
+        } }, "Send to reviewers…") : null);
+      tools.push(els.ticks);
+    } else els.ticks = null;
     if (st().mode === "edit" && ui.docPanel && ui.docPanel.openNew) {
       tools.push(h("div", { class: "tb-group" }, h("button", { type: "button", class: "btn btn-small btn-primary", onclick: function () { ui.docPanel.openNew(); } }, "New document")));
     }
     tools.push(exportBar(), count);
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Register tools" }, tools));
     container.appendChild(wrap);
+    paintTickCount();
     return renderTable();
   }
 
@@ -499,7 +555,8 @@
   ui.register = {
     DEFAULT_COLUMNS: DEFAULT_COLUMNS, OPS: OPS,
     parseFilter: parseFilter, normalizeView: normalizeView,
-    render: render, view: function () { return view; }
+    render: render, view: function () { return view; },
+    selectedDocIds: selectedDocIds, setSelected: setSelected
   };
   if (ui.registerTab) ui.registerTab({ id: "register", label: "Register", render: render, refresh: render });
 })(typeof window !== "undefined" ? window : globalThis);
