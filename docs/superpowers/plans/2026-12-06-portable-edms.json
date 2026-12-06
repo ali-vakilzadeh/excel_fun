@@ -242,8 +242,7 @@
               "EDMS.model.setReviewerEnabled(db, 'A'|'B', enabled:boolean) -> void; throws Error{code:'LAST_REVIEWER'} when it would disable both",
               "EDMS.model.addCustomField(db, {label, type, options?}) -> field (next free id cf01..cf50; throws Error{code:'FIELD_LIMIT'} at 50)",
               "EDMS.model.removeCustomField(db, id) -> void (also deletes doc.custom[id])",
-              "EDMS.model.partyName(db, id) -> string"
-            ]
+              "EDMS.model.partyName(db, id) -> string", "ADDED in WP1: EDMS.model.batch(db, fn) -> fn's result; one 'db:changed' {op:'batch'} at the end; if fn throws, records ADDED during fn are removed (updates are not undone) and the error is rethrown; keeps a docNo/id index for speed during the batch", "ADDED in WP1: EDMS.model.controllerId(db) -> id of the first party with kind 'controller' (default 'p_CTRL') or null", "ADDED in WP1: EDMS.model.SCHEMA_VERSION (1), MAX_CUSTOM_FIELDS (50), FIELD_TYPES (['text','list','number','date'])", "ADDED in WP1: model.update merges 'custom' key by key; a blank value (null, '' or spaces) deletes that key; other fields are replaced; id is never changed", "ADDED in WP1: 'db:changed' payloads are {op:'add'|'update'|'remove', coll, id}, {op:'settings', key}, or {op:'batch'} (no coll or id)", "ADDED in WP1: error codes are REQUIRED, BAD_DATE, BAD_REF, DUPLICATE, BAD_RESULT, BAD_PURPOSE, BAD_VALUE, BAD_REVIEWER, LAST_REVIEWER, FIELD_LIMIT, BAD_TYPE, IN_USE, NOT_FOUND, SCHEMA_TOO_NEW, BAD_COLLECTION; e.message is user-readable"]
           },
           "steps": [
             {"n": 1, "kind": "test", "text": "tests/model.test.js — tests named and asserting:", "code": "createEmptyDb: validateDb(db) is []; settings.reviewers.A.enabled && B.enabled; lists.reviewResult.find(r=>r.code==='AP').approves===true and AN.approves===false.\nadd document then add second with docNo ' doc-001 ' when first is 'DOC-001' -> throws code 'DUPLICATE'.\nsetReviewerEnabled(db,'A',false) ok; then setReviewerEnabled(db,'B',false) throws code 'LAST_REVIEWER'; B still enabled.\naddCustomField 50 times ok (last id 'cf50'); 51st throws 'FIELD_LIMIT'.\nremoveCustomField deletes the key from every doc.custom.\nremove revision referenced by a transmittal item throws 'IN_USE'.\nmigrate({schemaVersion:1, documents:[]}) fills settings/lists; migrate({schemaVersion:2}) throws.\nvalidateDb flags '2026-13-01' revision date."},
@@ -268,8 +267,7 @@
               "EDMS.actions.receiveFromReviewer(db, {reviewer, number?, date, file?, notes?, items:[{docId, revId, result, crsNumber?, file?}]}) -> {tr, commentSheets[]}  (result must be in lists.reviewResult else throws 'BAD_RESULT')",
               "EDMS.actions.forwardToOriginator(db, {toId, date, number?, file?, notes?, items:[{docId, revId}]}) -> tr",
               "EDMS.actions.addRevisionOnly(db, {docId, rev, purpose, date, file?}) -> revision (for corrections without a transmittal)",
-              "All actions are atomic: validate everything first, then write; on error nothing is added. Missing number -> nextNumber()."
-            ]
+              "All actions are atomic: validate everything first, then write; on error nothing is added. Missing number -> nextNumber().", "ADDED in WP1: EDMS.numbering.nextNumber(db, key, reserved?:string[]) scans the numbers of all transmittals, comment sheets and reply sheets plus 'reserved'; EDMS.numbering.parsePattern(pattern) -> {width, pre, post, re}, which throws BAD_PATTERN without a {0..0} counter", "ADDED in WP1: actions also throw REVIEWER_DISABLED, BAD_REVIEWER, BAD_DATE, REQUIRED (no items, no purpose, no fromId/toId), BAD_REF (a reply answering a CRS of another document), and DUPLICATE (existing rev or number), all atomically; receiveFromReviewer accepts a disabled reviewer"]
           },
           "steps": [
             {"n": 1, "kind": "test", "text": "tests/actions.test.js", "code": "nextNumber on empty db -> 'TR-OUT-0001'; with existing 'TR-OUT-0009' and 'MANUAL-7' -> 'TR-OUT-0010'.\nreceiveFromOriginator with 2 items creates 1 TR (direction 'in', items length 2), 2 revisions with trInId = tr.id.\nsendToReviewers(['A','B']) creates 2 TRs numbered TR-OUT-0001 and TR-OUT-0002 with toId p_A, p_B.\nwith B disabled, sendToReviewers(['B']) throws 'REVIEWER_DISABLED'.\nreceiveFromReviewer with result 'XX' throws 'BAD_RESULT' and db.transmittals.length unchanged (atomic).\nreceiveFromOriginator with reply {answersCrsIds:[crs.id]} creates replySheet numbered RPL-0001 linked to the new revision."},
@@ -290,8 +288,7 @@
               "EDMS.csv.decode(bytes:Uint8Array, encoding:'auto'|'utf-8'|'windows-1252'|'windows-1256'|...) -> string. 'auto': UTF-8 BOM -> utf-8; UTF-16LE BOM -> utf-16le; else try utf-8 with {fatal:true}, on error fall back to windows-1252. BOM stripped.",
               "EDMS.csv.sniffDelimiter(text) -> ',' | ';' | '\\t' (count unquoted occurrences in first 5 lines; most consistent non-zero wins; default ',')",
               "EDMS.csv.parse(text, delimiter) -> string[][] (RFC 4180: quotes, escaped \"\", embedded delimiters and CR/LF; trailing empty line dropped)",
-              "EDMS.csv.stringify(rows:any[][], {bom?:boolean=true}) -> string (CRLF, quote when value contains delimiter, quote, CR or LF, or leading/trailing space; null/undefined -> '')"
-            ]
+              "EDMS.csv.stringify(rows:any[][], {bom?:boolean=true}) -> string (CRLF, quote when value contains delimiter, quote, CR or LF, or leading/trailing space; null/undefined -> '')", "ADDED in WP1: EDMS.csv.stringify(rows, {bom?:true, delimiter?:','}) ends every row, including the last, with CRLF; decode throws code BAD_ENCODING for an unknown label"]
           },
           "steps": [
             {"n": 1, "kind": "code", "text": "Fixtures: mdl-utf8.csv (UTF-8 with BOM, header 'Doc No,Title,Originator,Area,Discipline,Final Status', 4 rows; one title 'Pipe rack, \"North\"\\nsheet 2' quoted with newline; one Persian title). mdl-1252-semicolon.csv: write via node Buffer.from with latin1 bytes, ';' delimiter, includes 'Café' (0xE9)."},
@@ -491,6 +488,10 @@
       "status": "todo",
       "sessionBudget": "large (~70% of a session)",
       "dependsOn": ["WP2", "WP3"],
+      "notesFromEarlierPackages": [
+        "From WP1: model.js, numbering.js, actions.js and import.js capture EDMS.util, EDMS.model and EDMS.numbering when they load. index.html must load them in this order: core/ns.js, core/model.js, core/numbering.js, core/actions.js, (core/status.js, core/query.js from WP2), io/csv.js, io/import.js, io/export.js, then storage and ui. A wrong order fails at load time, and no Node test catches it, so the smoke test must check body[data-edms-error].",
+        "From WP1: a batch emits 'db:changed' with {op:'batch'} and no coll or id. The dirty indicator and autosave must react to any 'db:changed', not only to ones that carry coll or id."
+      ],
       "goal": "A usable read-only register with grouping, filters, as-of and export; edit mode switch working end-to-end.",
       "tasks": [
         {
