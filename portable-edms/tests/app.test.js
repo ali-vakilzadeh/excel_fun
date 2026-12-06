@@ -95,7 +95,9 @@ test("app: safeDataUrl accepts relative paths only", () => {
   assert.equal(f("tests/fixtures/sample-data.js"), "tests/fixtures/sample-data.js");
   assert.equal(f("../other/data/data.js"), "../other/data/data.js");
   for (const bad of ["http://x/a.js", "//x/a.js", "/a.js", "javascript:alert(1)", "C:/a.js", "data:text/javascript,1",
-    String.fromCharCode(92) + String.fromCharCode(92) + "srv" + String.fromCharCode(92) + "a.js"]) {
+    String.fromCharCode(92) + String.fromCharCode(92) + "srv" + String.fromCharCode(92) + "a.js",
+    // browsers drop tabs and newlines inside URLs, so these would load http://evil/x.js
+    "ht" + String.fromCharCode(9) + "tp://evil/x.js", "java" + String.fromCharCode(10) + "script:x", "/" + String.fromCharCode(13) + "/evil/x.js"]) {
     assert.equal(f(bad), null, bad);
   }
 });

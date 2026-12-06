@@ -304,6 +304,8 @@
     if (s == null) return DEFAULT_DATA;
     s = String(s).trim();
     if (!s) return DEFAULT_DATA;
+    // Browsers drop tabs/newlines inside URLs ('ht<TAB>tp:' becomes 'http:'): refuse any control char.
+    for (var i = 0; i < s.length; i++) if (s.charCodeAt(i) < 32 || s.charCodeAt(i) === 127) return null;
     if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null;
     var c = s.charAt(0);
     if (c === "/" || c === BACKSLASH) return null;
