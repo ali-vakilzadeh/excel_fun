@@ -132,6 +132,8 @@
   // see before the action runs: no documents, a document twice, a document without a revision.
   function buildArgs(db, kind, f) {
     var items = f.items || [];
+    if (!EDMS.util.isIsoDate(f.date)) throw err("BAD_DATE", "Enter a valid date");
+    if ((kind === "fromOriginator" || kind === "toOriginator") && isBlank(f.partyId)) throw err("REQUIRED", "Choose the originator");
     if (!items.length) throw err("REQUIRED", "Add at least one document");
     var seen = Object.create(null);
     items.forEach(function (it) {
@@ -484,7 +486,8 @@
       head.push(row("Number", textField("number", { "aria-label": "Transmittal number" })));
     }
     head.push(row("Date", h("input", { type: "date", class: "input", value: f.date, "aria-label": "Date", onchange: function (e) {
-      if (EDMS.util.isIsoDate(e.target.value)) { f.date = e.target.value; f.items.forEach(function (it) { if (it.revId !== undefined && !it.revTouched) it.revId = defaultRevId(it.docId); }); paintItems(); }
+      f.date = e.target.value;   // kept even when invalid, so Save refuses it instead of using the old date
+      if (EDMS.util.isIsoDate(f.date)) { f.items.forEach(function (it) { if (it.revId !== undefined && !it.revTouched) it.revId = defaultRevId(it.docId); }); paintItems(); }
     } })));
     if (kind === "fromOriginator" || kind === "toOriginator") {
       head.push(row(kind === "fromOriginator" ? "From" : "To", h("select", { class: "select", "aria-label": "Originator", onchange: function (e) {

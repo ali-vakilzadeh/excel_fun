@@ -121,3 +121,12 @@ test("transmittals: suggestNextRev counts letters and numbers, else blank", () =
   assert.equal(T.suggestNextRev("A1"), "");
   assert.equal(T.suggestNextRev(null), "A");
 });
+
+test("transmittals: buildArgs asks for the originator and a valid date in people's words", () => {
+  const t = world();
+  const msg = (kind, form) => { try { t.T.buildArgs(t.db, kind, form); } catch (e) { return e.code + ": " + e.message; } return "no throw"; };
+  assert.equal(msg("fromOriginator", { date: "2026-01-05", partyId: "", items: [{ docId: t.d1.id, rev: "A", purpose: "IFR" }] }), "REQUIRED: Choose the originator");
+  assert.equal(msg("toOriginator", { date: "2026-01-05", items: [{ docId: t.d1.id, revId: "x" }] }), "REQUIRED: Choose the originator");
+  assert.equal(msg("fromReviewer", { date: "", reviewer: "A", items: [{ docId: t.d1.id, revId: "x", result: "AP" }] }), "BAD_DATE: Enter a valid date");
+  assert.equal(msg("toReviewers", { date: "2026-02-30", reviewers: ["A"], items: [{ docId: t.d1.id, revId: "x" }] }), "BAD_DATE: Enter a valid date");
+});

@@ -638,7 +638,7 @@
     {
       "id": "WP5",
       "title": "Transmittals, sheets, import wizard, settings",
-      "status": "in_progress",
+      "status": "done",
       "sessionBudget": "large (~70% of a session)",
       "dependsOn": ["WP4"],
       "executionLog": [
@@ -666,7 +666,16 @@
         "Ruling: an issue purpose counts as in use only through revisions.purpose (what validateDb checks); transmittal purposes are free text from the same list, so removing a code used only on transmittals is allowed and those transmittals keep showing the old text. A final status counts through documents.targetFinal, a review result through commentSheets.result. Cost if wrong: an old transmittal shows a purpose no longer in the list.",
         "Ruling (beyond the plan): at least one review result must count as approval (LAST_APPROVAL), and one party must stay the document controller (LAST_CONTROLLER); without them no document could close, or transmittals would have no controller party. A code in use cannot be renamed; its label and approval flag can. Cost if wrong: none.",
         "Ruling: plain settings (project name, numbering patterns, saved views) change directly through app.commit, as WP4 did for views; the rules that guard data live in the model with tests. The numbering pattern is checked with numbering.parsePattern before it is stored, because a bad pattern would break all four transmittal forms. Cost if wrong: none.",
-        "Ruling: the File System Access API gives no absolute path, so the backups line names the folder handle's name plus /data/backups. Cost if wrong: the user has to know where the project folder is."
+        "Ruling: the File System Access API gives no absolute path, so the backups line names the folder handle's name plus /data/backups. Cost if wrong: the user has to know where the project folder is.",
+        "WP5 commits: 0698915 T5.1 transmittals; 989453b T5.2 sheets; b76efab T5.3 import wizard; fcda7c7 T5.4 settings; plus the review fix and this plan update. Tests: node --test \"portable-edms/tests/**/*.test.js\" gives 166/166 (136 before: +1 actions, +7 transmittals, +1 register, +4 sheets, +6 import-view, +5 model, +1 storage, +2 settings, +3 smoke), several full runs. RED was seen first for each new test file and helper, and for the smoke tests of the transmittals and sheets tabs.",
+        "Final review: self-review only (no reviewer subagent; this session does not spawn agents unless the user asks). It found two problems in the transmittal forms, both fixed test-first ('buildArgs asks for the originator and a valid date', RED then GREEN, suite 166/166, browser full cycle re-run): a form without an originator showed the model's 'Originator (fromId) is required', and clearing the date field kept the previous date in the form state, so Save would have used it silently; buildArgs now refuses with 'Choose the originator' and 'Enter a valid date'. The user decides whether a self-review is enough.",
+        "Final: minor (deferred): the transmittal and sheet lists render every row at once (659 and 308 rows here are fine); a project with several thousand may switch tabs slowly.",
+        "Final: minor (deferred): in Settings and the document panel, a text change commits on blur and re-renders on the next tick; if that blur came from pressing a button in the same view (e.g. Add party), the re-render can swallow that click, so the button needs a second press.",
+        "Final: minor (deferred): in edit mode a sheet row opens the edit dialog, so the Sheets tab cannot open the document panel then (it can in read mode, and the Register can always).",
+        "Final: minor (deferred): an open form keeps the database object it was opened with; if Reload replaces the data while a form is open, Save applies the form to the new data (document ids are stable, so it normally works).",
+        "Final: minor (deferred): reply sheets get no file field in Receive from originator; their file is set on the Sheets tab afterwards.",
+        "NOT done by a person: every 'manual' check of WP5 (full cycle, import with the 1252 fixture, disable B / A) ran as an automated CDP script in headless Chrome over file://, with the download adapter swapped in from the console and the name prompt stubbed. A person should click through one cycle, one import (a real Excel CSV, also a Persian ANSI one with Windows-1256) and Settings on the real share in WP6.",
+        "Note for WP6: the README should explain the Transmittals forms (the four buttons and the order of the cycle), ticking documents on the Register for 'Add selected from register' and 'Send to reviewers…', the 'open' rule on the Sheets tab, and the import's encoding choice (Auto handles UTF-8 and Western ANSI; choose Windows-1256 for Persian/Arabic ANSI files, UTF-16LE for Excel 'Unicode Text')."
       ],
       "notesFromEarlierPackages": [
         "From WP1 (import wizard, RF1): decode 'auto' tries strict UTF-8 and falls back to windows-1252. A Persian or Arabic file saved by Excel as ANSI (windows-1256) is not detected automatically and will show garbled text, so the wizard needs an encoding dropdown (Auto, UTF-8, windows-1252, windows-1256, UTF-16LE) that re-decodes and re-previews.",
