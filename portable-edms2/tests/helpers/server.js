@@ -52,8 +52,10 @@ function run(args, env) {
   });
 }
 
+// --automigrate=false: a test that changes a collection through the API must not write a
+// migration file into the repo's pb_migrations.
 function dirArgs(pbData) {
-  return ["--dir=" + pbData, "--hooksDir=" + HOOKS, "--migrationsDir=" + MIGRATIONS];
+  return ["--dir=" + pbData, "--hooksDir=" + HOOKS, "--migrationsDir=" + MIGRATIONS, "--automigrate=false"];
 }
 
 async function parse(res) {

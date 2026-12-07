@@ -27,19 +27,30 @@ function argsForLog(args) {
 
 // Runs one op for user in a transaction. Returns {result, version} or throws the op's error.
 // The error is kept in a local: properties may not survive the trip through Go.
-function runOp(app, user, name, args) {
+// up (optional): the upload session of lib/files.js; its temp files get their final paths in
+// the records before persist and are moved last, inside the transaction.
+function runOp(app, user, name, args, up) {
   const L = libs();
+  const files = up ? require(__hooks + "/lib/files.js") : null;
   const today = L.activity.today();
   let failure = null, out = null;
   try {
     app.runInTransaction((tx) => {
       try {
+        if (up) files.undo(up);   // a retried callback starts again from the temp files
         const db = L.store.loadDb(tx);
         const before = JSON.stringify(db.settings);
-        const result = L.EDMS.ops.run(db, user, name, args, { today: today });
+        let result = L.EDMS.ops.run(db, user, name, args, { today: today });
+        let logArgs = args;
+        if (up) {
+          files.place(up, L.EDMS, db);
+          result = files.remap(up, result);
+          logArgs = files.remap(up, args);
+        }
         const saved = L.store.persist(tx, db, before, user, { today: today });
         L.activity.log(tx, { username: user.username, role: user.role, action: "op",
-          summary: user.username + " ran " + name, details: { name: name, args: argsForLog(args) } });
+          summary: user.username + " ran " + name, details: { name: name, args: argsForLog(logArgs) } });
+        if (up) files.move(up);
         out = { result: result === undefined ? null : result, version: saved.version };
       } catch (err) {
         failure = err;
@@ -47,23 +58,50 @@ function runOp(app, user, name, args) {
       }
     });
   } catch (err) {
+    if (up) files.undo(up);
     throw failure || err;
   }
   return out;
 }
 
+// settings.maxUploadMb as stored (the model's default when unset).
+function maxUploadMb(app, auth) {
+  const rec = auth.findMeta(app, "settings");
+  const s = rec ? JSON.parse(rec.getString("data") || "{}") : {};
+  return typeof s.maxUploadMb === "number" && s.maxUploadMb > 0 ? s.maxUploadMb : 200;
+}
+
+// JSON {name, args}, or multipart: part 'op' = JSON {name, args} and file parts f1, f2, ...
+// Only upload ops (submit, returnComments) take files, and only as {upload: 'fN'} parts.
 function handle(e) {
   const L = libs();
+  let up = null;
   try {
     const user = L.auth.currentUser(e);
-    // A JSON round trip turns Go slices and maps into plain JS arrays and objects.
-    const body = JSON.parse(JSON.stringify(e.requestInfo().body || {}));
+    const info = e.requestInfo();
+    const type = String(e.request.header.get("Content-Type") || "").toLowerCase();
+    let body;
+    if (type.indexOf("multipart/form-data") === 0) {
+      try { body = JSON.parse(String((info.body || {}).op || "")); } catch (_) { throw L.auth.fail(400, "BAD_REQUEST", "The 'op' part must be JSON {name, args}"); }
+    } else {
+      // A JSON round trip turns Go slices and maps into plain JS arrays and objects.
+      body = JSON.parse(JSON.stringify(info.body || {}));
+    }
+    body = body && typeof body === "object" ? body : {};
     const name = String(body.name || "");
     if (L.EDMS.ops.names().indexOf(name) < 0) throw L.auth.fail(404, "NOT_FOUND", "There is no operation '" + name + "'");
     if (!L.EDMS.ops.allowed(user, name)) throw L.auth.fail(403, "FORBIDDEN", "You are not allowed to do this");
+    const files = require(__hooks + "/lib/files.js");
+    if (L.EDMS.ops.needsUpload(name)) {
+      up = files.begin(e, body.args === undefined ? {} : body.args, maxUploadMb(e.app, L.auth));
+      return e.json(200, runOp(e.app, user, name, up.args, up));
+    }
+    if (files.refs(body.args).length) throw L.auth.fail(400, "BAD_FILE", "The operation " + name + " takes no uploaded files");
     return e.json(200, runOp(e.app, user, name, body.args));
   } catch (err) {
     return sendError(e, err);
+  } finally {
+    if (up) require(__hooks + "/lib/files.js").cleanup(up);
   }
 }
 

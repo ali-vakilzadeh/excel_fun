@@ -80,7 +80,24 @@ routerAdd("POST", "/api/edms/logout", (e) => {
 });
 
 // Every write: a named op, role-checked, run and persisted in one transaction.
-routerAdd("POST", "/api/edms/op", (e) => require(`${__hooks}/lib/ops-route.js`).handle(e));
+// JSON {name, args}, or multipart with the op as part 'op' and checked file parts (submit,
+// returnComments). The body limit is lifted here; settings.maxUploadMb is checked per file.
+routerAdd("POST", "/api/edms/op", (e) => require(`${__hooks}/lib/ops-route.js`).handle(e),
+  $apis.bodyLimit(2048 * 1024 * 1024));
+
+// A short-lived token for opening files in the browser (a link cannot carry the auth header).
+routerAdd("POST", "/api/edms/file-token", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const rec = auth.currentUserRecord(e);
+    return e.json(200, { token: rec.newFileToken() });
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+// GET ?path=<path under dcc-files>&token=<file token>: a file linked from a record the user may see.
+routerAdd("GET", "/api/edms/file", (e) => require(`${__hooks}/lib/files.js`).serve(e));
 
 // The data version, for dashboards polling for changes.
 routerAdd("GET", "/api/edms/version", (e) => {
