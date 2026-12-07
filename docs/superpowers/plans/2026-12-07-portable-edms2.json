@@ -1,0 +1,1736 @@
+{
+ "planFormat": "superpowers-plan/json-1",
+ "title": "PortableEDMS 2 Implementation Plan",
+ "forAgenticWorkers": "REQUIRED SUB-SKILL: superpowers:executing-plans (native; the user chose native execution for v1 and keeps it). Execute ONE work package per session. Load only the current package with: node -e \"console.log(JSON.stringify(require('./docs/superpowers/plans/2026-12-07-portable-edms2.json').workPackages.find(w=>w.id==='WP0'),null,1))\" (replace WP0). At session start read: this plan's header, globalConstraints, reviewFocus and sharedInterfaces, the spec, and only the current work package (earlier packages are known through their 'produces' interfaces and executionLog). Record progress, rulings, deviations and notes for later packages in the package's executionLog (the user wants them in this file, not a separate ledger). Set task and package status to 'done' as you finish, and commit. Edit this JSON in place; never re-serialize it whole.",
+ "goal": "PortableEDMS 2: v1's register, status engine and screens on a PocketBase server on one LAN host PC, with 13 named users in 6 roles logging in with a 4-digit PIN, role dashboards, vendor privacy enforced by the server, checked file uploads copied to dcc-files/, man-hour weighted MDL progress, an activity log and daily data snapshots with restore.",
+ "architecture": "All rules live in pure, synchronous core modules (v1's model/status/actions/query plus new journal, roles, scope, progress, ops) that run unchanged in Node tests, in the browser and inside PocketBase JS hooks (require). The server has one read route (GET /api/edms/db: whole db, or the vendor-trimmed db from EDMS.scope) and one write route (POST /api/edms/op: named operation, role-checked by EDMS.ops, run on the loaded db inside one transaction, persisted from the db's change journal, logged). The browser keeps v1's db-in-memory UI; the DCC keeps v1's editing screens with commit(fn) replaced by EDMS.app.op(name, args).",
+ "techStack": [
+  "PocketBase v0.40.6 (Windows amd64; Go, SQLite, goja JS hooks)",
+  "HTML5, CSS, JavaScript classic scripts (no modules, no build, no CDN, no npm deps)",
+  "plain fetch (no PocketBase JS SDK)",
+  "Node 24 node:test + node:vm for unit tests",
+  "Node child_process + bin/pocketbase.exe for server tests",
+  "headless Chrome via CDP (tools/cdp-eval.js pattern) for end-to-end tests"
+ ],
+ "spec": "docs/superpowers/specs/2026-12-07-portable-edms2-design.md",
+ "specV1": "docs/superpowers/specs/2026-12-06-portable-edms-design.md (sections not changed by the v2 spec still apply)",
+ "projectRoot": "portable-edms2/",
+ "branch": "main (as for v1: build directly on main, no feature branch; stage only portable-edms2/ and docs/superpowers/ paths; do not push)",
+ "globalConstraints": [
+  "Never modify portable-edms/ (v1). The user keeps using it.",
+  "Run tests from the repo root: node --test \"portable-edms2/tests/**/*.test.js\". Server tests need portable-edms2/bin/pocketbase.exe (git-ignored), fetched by powershell -File portable-edms2/tools/get-pocketbase.ps1. Without the exe they skip; with EDMS_REQUIRE_SERVER=1 a missing exe FAILS them. Every exit criterion runs with EDMS_REQUIRE_SERVER=1 (PowerShell: $env:EDMS_REQUIRE_SERVER=1).",
+  "PocketBase is pinned: v0.40.6, pocketbase_0.40.6_windows_amd64.zip from github.com/pocketbase/pocketbase/releases, SHA-256 33a2a1d255cadded77346fc7f5de37dca21ba4bad0d9cae0235a50b3b703d6d9. Never commit the exe.",
+  "Layout: pb_public/index.html and pb_public/app/{css,js} (served to browsers); pb_hooks/*.pb.js and pb_hooks/lib/*.js; pb_migrations/*.js; tools/; tests/; bin/, pb_data/, dcc-files/, snapshots/ are git-ignored and created on the host. start-edms.cmd runs bin/pocketbase.exe serve --http=0.0.0.0:8090 --dir=pb_data --hooksDir=pb_hooks --migrationsDir=pb_migrations --publicDir=pb_public from the portable-edms2 folder.",
+  "Data root for dcc-files/ and snapshots/: $os.getenv('EDMS_ROOT') if set, else $os.getwd(). Tests set EDMS_ROOT to their temporary folder.",
+  "Every app file is an IIFE as in v1: (function (g) { 'use strict'; var EDMS = g.EDMS = g.EDMS || {}; ... })(typeof window !== 'undefined' ? window : globalThis);",
+  "Files under pb_public/app/js/core and pb_public/app/js/io (except download helpers) must not touch the DOM AND must be synchronous (no async/await, no Promise, no timers): they also run inside PocketBase hooks under goja.",
+  "Hooks load core with require(__hooks + '/../pb_public/app/js/core/<name>.js') in dependency order (ns, model, numbering, journal, status, query, progress, roles, scope, actions, ops, then io/csv, io/import when needed). Hook VMs are pooled and globalThis.EDMS survives between requests: never subscribe to EDMS.bus in hooks; keep per-request state in local variables or on the db object.",
+  "Transactions: inside $app.runInTransaction((txApp) => {...}) EVERY database call uses txApp (load, state re-check, saves, activity rows). Never call $app inside: writes share one connection and a stray $app write can deadlock. Activity rows are written by the route inside the same transaction, never by after-success record hooks.",
+  "The generic PocketBase record API is closed: listRule, viewRule, createRule, updateRule and deleteRule are null (superuser only) on every EDMS collection, on activity and on users. All app reads go through GET /api/edms/db (and the named GET routes); all writes through POST /api/edms/op and the /api/edms admin routes.",
+  "Record storage: each EDMS collection (documents, revisions, transmittals, commentSheets, replySheets, additionRequests) is a PocketBase base collection with fields key (text, unique index; the v1-style record id such as 'doc_x1y2') and data (json, maxSize 2000000) holding the v1 record verbatim. documents also has lastState (text). Settings (incl. parties) are the data of row key 'settings' in collection edms_meta; row key 'meta' holds {version, numberFloor, schemaVersion}.",
+  "Roles (exact strings): 'sysadmin', 'dcc', 'vendor', 'agent', 'client', 'viewer'. Seeded users: admin1, admin2 (sysadmin); dcc1, dcc2 (dcc, party p_CTRL); vendor1..vendor5 (vendor, parties p_V1..p_V5); agent (agent, party p_A, reviewer A); client (client, party p_B, reviewer B); viewer (viewer). Every seeded PIN is 0000 with mustChangePin true.",
+  "PIN: exactly 4 digits (pattern ^[0-9]{4}$); a new PIN may not be 0000. Login identity is the username. Auth token duration 43200 s (12 h). No lockout (user decision).",
+  "Dates in data are 'YYYY-MM-DD'. Server 'today' is the host's local date, computed in the route and passed to EDMS.ops.run as ctx.today. Vendors' and reviewers' ops always use ctx.today; DCC ops may pass a date.",
+  "v2 defaults: reviewResult adds {code:'CM', label:'Commented', approves:false}. settings.progress preset: {NOT_ISSUED:0, IFR:30, IFA:60, IFI:100, AFD:90, AFP:90, AFC:90, AB_FB:100}; any other list code counts 0 until set. settings.maxUploadMb 200.",
+  "Files: extensions pdf, dwg, docx, xlsx, pptx only. Content checks: pdf starts '%PDF-'; dwg starts 'AC10'; docx/xlsx/pptx start 'PK', contain '[Content_Types].xml', and contain none of 'vbaProject', 'macrosheets/', 'macroEnabled'. Size 1 byte .. settings.maxUploadMb MB. Names sanitised to [A-Za-z0-9 ._()-] (others become '_'), leading dots and Windows reserved names (CON, PRN, AUX, NUL, COM1-9, LPT1-9) prefixed with '_'. Never overwrite: add ' (2)', ' (3)' before the extension.",
+  "dcc-files layout: <party code>/<docNo>/<rev>/<name> for revision files; same folder with 'CRS-0007 ' or 'RPL-0003 ' prefix for comment and reply sheets; transmittals/<TR number>/<name> for cover files. docNo and rev are sanitised with the file-name rule. The db stores the path relative to dcc-files/ with '/' separators.",
+  "Snapshots: snapshots/edms-YYYYMMDD.json (newest 7 kept) and snapshots/before-restore-YYYYMMDD-HHMMSS.json (newest 3 kept). Taken by cronAdd('edms-snapshot', '0 23 * * *') and on server start when today's file is missing. Content: {takenAt, schemaVersion, db} where db is the full v1-shaped db (settings incl. parties, all data collections incl. additionRequests).",
+  "No backslash characters in source or test strings you write (a tool quirk turned them into control characters in v1): build one with String.fromCharCode(92), avoid backslashes in regexes, and scan new files for control characters before committing.",
+  "No third-party code. Plain fetch, no PocketBase JS SDK. Dashboards refresh by polling GET /api/edms/version every 20 s.",
+  "UI keeps v1's look (edms.css, dense, table-first) and plain English copy. Line endings: accept CRLF and LF everywhere.",
+  "Tests: compare vm objects with assert.deepStrictEqual(plain(actual), expected). 'node --test \"portable-edms2/tests/**/*.test.js\"' must pass after every task. Commit after every task: 'feat(edms2): ...' / 'test(edms2): ...' / 'docs(edms2): ...', ending with the Co-Authored-By line from the session's attribution instructions."
+ ],
+ "reviewFocus": [
+  {
+   "id": "RF1",
+   "condition": "Vendor privacy across every route: vendor1 calls GET /api/edms/db, the file route with a path of vendor2's file, the status-changes route, and exports the register.",
+   "expected": "Nothing of vendor2 is returned: no docNo, title, party id or name, file path, transmittal notes, comment sheet or addition request. Vendor1's forwarded document still shows 'Under review' with the same ball as the DCC sees.",
+   "ownerTasks": [
+    "T1.3",
+    "T3.2",
+    "T3.3"
+   ]
+  },
+  {
+   "id": "RF2",
+   "condition": "Two users act on the same thing at once: two DCCs forward the same submission; a vendor submits while the DCC forwards; two ops that both create TR-OUT numbers.",
+   "expected": "Exactly one forward succeeds; the other gets HTTP 409 with 'already forwarded'. Numbers are never repeated.",
+   "ownerTasks": [
+    "T3.1"
+   ]
+  },
+  {
+   "id": "RF3",
+   "condition": "The sys admin restores an older snapshot, then work continues.",
+   "expected": "New TR/CRS/RPL numbers never repeat a number issued before the restore; users, PINs and the activity log are unchanged; one 'restore' activity row, not one per record; every document's lastState matches its status.",
+   "ownerTasks": [
+    "T7.2"
+   ]
+  },
+  {
+   "id": "RF4",
+   "condition": "Disguised or hostile uploads: an .exe renamed .pdf, a .docm renamed .docx, an .xlsx with an Excel 4 macro sheet, a 0-byte file, a file over the limit, names like '../x.pdf', 'CON.pdf', '.htaccess.pdf', and the same name uploaded twice.",
+   "expected": "The disguised and empty files and the file over the limit are refused with a clear message and nothing is written. Hostile names are sanitised and stay inside dcc-files/. A second file with the same name gets ' (2)'.",
+   "ownerTasks": [
+    "T3.3"
+   ]
+  },
+  {
+   "id": "RF5",
+   "condition": "The session expires or the sys admin disables the user while a form is open (vendor composing a transmittal).",
+   "expected": "The op is refused with 'Please log in again' (401) or 'Your account is disabled' (403); the form stays open with its content; after logging in again the user can press Send again.",
+   "ownerTasks": [
+    "T4.1",
+    "T5.3"
+   ]
+  }
+ ],
+ "fileStructure": {
+  "portable-edms2/start-edms.cmd": "Starts the server on port 8090 from the folder it lives in.",
+  "portable-edms2/tools/get-pocketbase.ps1": "Downloads PocketBase v0.40.6, checks SHA-256, unzips pocketbase.exe into bin/.",
+  "portable-edms2/pb_migrations/1765100000_edms2_init.js": "Collections, indexes, closed API rules, users auth fields and PIN rule.",
+  "portable-edms2/pb_hooks/edms.pb.js": "Registers all routes, hooks and the cron; each handler requires its lib file.",
+  "portable-edms2/pb_hooks/lib/core.js": "require()s the core files in order and returns globalThis.EDMS.",
+  "portable-edms2/pb_hooks/lib/paths.js": "root(), dccFiles(), snapshots(): data root from EDMS_ROOT or cwd.",
+  "portable-edms2/pb_hooks/lib/auth.js": "currentUser(e) (active check), requireRole(e, roles), seeding of settings and users, login logging.",
+  "portable-edms2/pb_hooks/lib/store.js": "loadDb(app), persist(app, db, settingsBefore), meta get/set, lastState update.",
+  "portable-edms2/pb_hooks/lib/activity.js": "log(app, row) and the row builders for ops, records and status changes.",
+  "portable-edms2/pb_hooks/lib/files.js": "checkUpload(name, header, sizeBytes, readAllText), storeUpload(...), fileFor(path), tokens.",
+  "portable-edms2/pb_hooks/lib/snapshots.js": "take(app, kind), list(), prune(), restore(app, name, user).",
+  "portable-edms2/pb_hooks/lib/ops-route.js": "The POST /api/edms/op handler (JSON and multipart).",
+  "portable-edms2/pb_public/app/js/core/journal.js": "NEW. EDMS.journal.changes(db, settingsBeforeJson).",
+  "portable-edms2/pb_public/app/js/core/progress.js": "NEW. Progress stage, percent, summaries, monthly line.",
+  "portable-edms2/pb_public/app/js/core/roles.js": "NEW. Role constants and the permission table.",
+  "portable-edms2/pb_public/app/js/core/scope.js": "NEW. EDMS.scope.forUser(db, user): the vendor-trimmed db.",
+  "portable-edms2/pb_public/app/js/core/ops.js": "NEW. The op registry: role checks, forced fields, state checks, then v1 actions/model calls.",
+  "portable-edms2/pb_public/app/js/storage/http.js": "NEW. EDMS.http: token, login, me, getDb, op, send (multipart), version, fileUrl, admin calls.",
+  "portable-edms2/pb_public/app/js/app.js": "REWRITTEN. Controller: login state, load, op queue, polling, logout.",
+  "portable-edms2/pb_public/app/js/ui/login.js": "NEW. Login and change-PIN screens.",
+  "portable-edms2/pb_public/app/js/ui/dashboard.js": "NEW. 'My dashboard' tab; one section renderer per role.",
+  "portable-edms2/pb_public/app/js/ui/compose.js": "NEW. Vendor/agent submit form and reviewer return form (with uploads).",
+  "portable-edms2/pb_public/app/js/ui/additions.js": "NEW. Addition request form and the DCC decision dialog.",
+  "portable-edms2/pb_public/app/js/ui/progress-view.js": "NEW. Summary, progress and last-status-changes panels.",
+  "portable-edms2/pb_public/app/js/ui/admin.js": "NEW. Sys admin tab: project, users, progress map, snapshots, activity log.",
+  "portable-edms2/tests/helpers/server.js": "NEW. startServer(): temp folder, spawn exe directly, superuser, wait for health, api(), login(), stop().",
+  "portable-edms2/tests/helpers/chrome.js": "NEW. Headless Chrome over CDP against a started server (pattern of v1 tools/cdp-eval.js).",
+  "portable-edms2/README.md": "REWRITTEN in WP8: host setup, first-time setup, daily use per role, restore, disaster copy, VPS note."
+ },
+ "sharedInterfaces": {
+  "user": "{id, username, name, role:'sysadmin'|'dcc'|'vendor'|'agent'|'client'|'viewer', partyId:string|'' , active:boolean, mustChangePin:boolean, lastLoginAt:string|null, previousLoginAt:string|null}. Built from the auth record by auth.currentUser(e) and by GET /api/edms/me.",
+  "db": "v1 db (v1 plan sharedInterfaces.db) with schemaVersion 2 and: documents[].manHours number|null, documents[].asBuiltDate 'YYYY-MM-DD'|null; revisions[].files [{path, name, size}] replacing file; commentSheets[].forwardedTrId string|null and .note string; settings.parties[].code string (unique, 1-20 chars of A-Z a-z 0-9 -); settings.projectName; settings.progress {code: integer 0..100}; settings.mdlImportedAt 'YYYY-MM-DD'|null; settings.maxUploadMb number; settings.views removed (views live in localStorage); additionRequests [{id, number:'AR-{0000}' via numbering key 'ar', date, partyId, requestedBy (username), fields:{docNo, title, docClass, targetFinal, manHours, custom}, reason, state:'pending'|'approved'|'rejected', decision:{by, date, reason, docId|null}|null}].",
+  "runtimeFields": "db.__journal (array) and db.__numberFloor ({key: integer}) are set by the server after load, never persisted, never sent to browsers. model functions ignore them in validation.",
+  "journalEntry": "{op:'add'|'update'|'remove', coll, id}. Pushed by model.add/update/remove whenever Array.isArray(db.__journal), including inside model.batch, and by removeCustomField for every document whose custom value it deletes. Settings and parties are not journaled: they are compared as one JSON before and after.",
+  "journalChanges": "EDMS.journal.changes(db, settingsBeforeJson) -> {upserts:[{coll, rec}], removes:[{coll, id}], settingsChanged:boolean, docIds:string[]|'all'}. Entries are folded per coll+id (add then update = upsert; add then remove = nothing; update then remove = remove). docIds: the docId of each touched record (documents: its id; transmittals: every items[].docId; additionRequests: decision.docId if set), or 'all' when settingsChanged.",
+  "numberFloor": "numbering.nextNumber(db, key, reserved) returns max(highest matching number in db, db.__numberFloor[key] || 0) + 1. After each persist the server sets meta.numberFloor[key] to the highest number of that key present in the upserts (never lowers it).",
+  "opsRun": "EDMS.ops.run(db, user, name, args, ctx:{today}) -> result (synchronous; mutates db through model/actions). Throws Error{code, message, status} where status is the HTTP status the route returns: FORBIDDEN 403, NOT_FOUND 404, BAD_STATE 409, CONFLICT 409, MDL_DONE 409, any v1 validation code 400. EDMS.ops.names() -> string[]; EDMS.ops.allowed(user, name) -> boolean; EDMS.ops.needsUpload(name) -> boolean (true for submit, returnComments).",
+  "uploadRef": "In op args a file is {upload:'f1'} (multipart part name) before the route stores it, and {path, name, size} after. ops.run only accepts the stored form; the route replaces every {upload} before calling run.",
+  "roles": "EDMS.roles.ROLES (array of the 6 strings); EDMS.roles.reviewerKey(db, user) -> 'A'|'B'|null (agent -> A, client -> B, via settings.reviewers[k].partyId === user.partyId); EDMS.roles.isOriginatorRole(user) (vendor or agent); EDMS.roles.readsAll(user) (every role except vendor).",
+  "scope": "EDMS.scope.forUser(db, user) -> new db object (never mutates). Non-vendors: deep copy without runtime fields. Vendor: see spec 14 read path (fixed 2026-12-07): own documents (originatorId === user.partyId) and their revisions; transmittals with items trimmed to own documents, dropped if none left, file and notes set to null unless fromId or toId is the vendor's party, fromId/toId kept when they are the controller, a reviewer or the vendor; commentSheets of own documents only when forwardedTrId is set; own replySheets; additionRequests where partyId === user.partyId; settings.parties trimmed to own party + controller + reviewer parties; settings.progress and lists kept.",
+  "progress": "EDMS.progress.stage(db, doc, st) -> code: 'AB_FB' if doc.asBuiltDate && doc.asBuiltDate <= st.asOf; else doc.targetFinal if st.closed; else if no latestRev 'NOT_ISSUED'; else p = st.latestPurpose; if p is in lists.finalStatus and p !== 'IFI' -> 'IFA'; if p === 'IFI' and doc.targetFinal !== 'IFI' -> the stage of the latest earlier revision whose purpose is not IFI ('NOT_ISSUED' if none); else p. EDMS.progress.percent(db, code) -> settings.progress[code] || 0. EDMS.progress.summarize(db, asOf, docIds?) -> {manHours, earned, pct (0..100, 1 decimal; 0 when manHours is 0), missingManHours (count of docs with manHours null or 0), byStage {code: count}}. EDMS.progress.monthly(db, fromMonth 'YYYY-MM', toMonth, docIds?) -> [{month, asOf (last day of month), pct}].",
+  "http": "Routes (all JSON; errors are {code, message} with the status from opsRun): GET /api/edms/login-names (no auth) -> [{username, name}] of active users; POST /api/collections/users/auth-with-password {identity, password} (PocketBase standard) -> {token, record}; GET /api/edms/me -> user; POST /api/edms/pin {old, pin} -> {ok:true}; POST /api/edms/logout -> {ok:true}; GET /api/edms/db -> {db, version, today, user}; GET /api/edms/version -> {version}; POST /api/edms/op JSON {name, args} or multipart (part 'op' = JSON {name, args}, file parts f1, f2, ...) -> {result, version}; POST /api/edms/file-token -> {token}; GET /api/edms/file?path=<relative>&token=<file token> -> the file (inline); GET /api/edms/status-changes?limit=50 (not vendors) -> activity rows of action 'status'; sys admin only: GET /api/edms/users, POST /api/edms/users, PATCH /api/edms/users/{id}, GET /api/edms/snapshots, POST /api/edms/restore {name}, GET /api/edms/activity?from&to&username&action&page&perPage. DCC may also read GET /api/edms/activity.",
+  "activityRow": "Collection activity fields: at (text ISO date-time, local), username, role, action ('login'|'login_failed'|'logout'|'pin'|'user'|'op'|'create'|'update'|'delete'|'status'|'snapshot'|'restore'), coll, key, docNo, summary (one readable line), details (json). Indexes on at, username, action.",
+  "opNames": "submit, requestAddition, returnComments (originators/reviewers); forwardToReviewers, forwardComments, decideAddition, addDocument, markAsBuilt, importMdl, record.update, record.remove, v1.receiveFromOriginator, v1.sendToReviewers, v1.receiveFromReviewer, v1.forwardToOriginator, v1.addRevisionOnly, settings.<mutator> (dcc); admin.setProjectName, admin.setProgress (sysadmin). Args are listed in T2.1 and T2.2.",
+  "appOp": "Browser: EDMS.app.op(name, args) applies EDMS.ops.run to state.db synchronously (throws synchronously on validation errors, like v1 commit, so v1 screens keep their try/catch), emits 'db:changed', then sends the op; returns {result, saved: Promise<boolean>}. One op at a time: while saving, the shell shows 'Saving...' and disables inputs; on success the db is reloaded from the server (server ids replace local ones); on failure ui.showError and the db is reloaded. EDMS.app.send(name, args, files:{f1: File, ...}) -> Promise<result> for upload ops (no local apply; reload after)."
+ },
+ "workPackages": [
+  {
+   "id": "WP0",
+   "title": "Server foundation: restructure, test harness, collections, seed users, PIN login",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [],
+   "executionLog": [],
+   "goal": "PocketBase runs from portable-edms2 with all collections, the 13 seeded users and PIN login; server tests run it on a temporary folder.",
+   "tasks": [
+    {
+     "id": "T0.1",
+     "title": "Restructure the v1 copy for v2 and add the PocketBase tooling",
+     "status": "pending",
+     "files": {
+      "move": [
+       "portable-edms2/index.html -> portable-edms2/pb_public/index.html",
+       "portable-edms2/app/ -> portable-edms2/pb_public/app/"
+      ],
+      "delete": [
+       "portable-edms2/pb_public/app/js/storage/file-folder.js",
+       "portable-edms2/pb_public/app/js/storage/download.js",
+       "portable-edms2/pb_public/app/js/storage/serialize.js",
+       "portable-edms2/demo.html",
+       "portable-edms2/demo/",
+       "portable-edms2/data/",
+       "portable-edms2/files/",
+       "portable-edms2/tools/fs-test.html",
+       "portable-edms2/tools/screenshots.js",
+       "portable-edms2/docs/images/",
+       "portable-edms2/tests/storage.test.js",
+       "portable-edms2/tests/download.test.js",
+       "portable-edms2/tests/app.test.js",
+       "portable-edms2/tests/smoke.test.js",
+       "portable-edms2/tests/e2e.test.js",
+       "portable-edms2/tests/helpers/fake-fs.js"
+      ],
+      "create": [
+       "portable-edms2/tools/get-pocketbase.ps1",
+       "portable-edms2/start-edms.cmd"
+      ],
+      "modify": [
+       "portable-edms2/tests/helpers/load.js (APP_JS = pb_public/app/js)",
+       "portable-edms2/.gitignore (bin/, pb_data/, dcc-files/, snapshots/)",
+       "portable-edms2/pb_public/index.html (drop the storage script tags; a 'PortableEDMS 2 - server is running' placeholder body until WP4)",
+       "portable-edms2/README.md (one paragraph: v2 under construction, see the spec; full rewrite in WP8)"
+      ]
+     },
+     "interfaces": {
+      "consumes": [],
+      "produces": [
+       "bin/pocketbase.exe after running tools/get-pocketbase.ps1",
+       "tests/helpers/load.js loads from pb_public/app/js"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "code",
+       "text": "git mv the files listed in 'move'; git rm the files listed in 'delete'. Keep tools/cdp-eval.js (WP4 reuses it). The v1 UI scripts stay in pb_public/app/js/ui for WP4; app.js stays until WP4 rewrites it. tests/fixtures/make-sample.js: drop its demo/demo-data.js output (the demo is gone); only the deleted tests used storage/ files or fake-fs (checked 2026-12-07)."
+      },
+      {
+       "n": 2,
+       "kind": "code",
+       "text": "tools/get-pocketbase.ps1: param([string]$Dest = (Join-Path $PSScriptRoot '..' 'bin')); Invoke-WebRequest the pinned zip URL to a temp file; Get-FileHash -Algorithm SHA256 must equal the pinned hash (else delete the zip, throw 'checksum mismatch'); Expand-Archive; copy pocketbase.exe to $Dest; print the version from '& $exe --version'. Idempotent: if bin/pocketbase.exe exists and --version prints 0.40.6, do nothing."
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "start-edms.cmd: cd /d \"%~dp0\" then the serve command from globalConstraints; if bin/pocketbase.exe is missing, echo 'Run tools/get-pocketbase.ps1 first' and pause."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "powershell -File portable-edms2/tools/get-pocketbase.ps1; node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "'pocketbase.exe version 0.40.6'; the remaining v1 unit tests pass (state the count in executionLog)"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "refactor(edms2): pb_public layout, drop v1 storage, PocketBase download script"
+      }
+     ]
+    },
+    {
+     "id": "T0.2",
+     "title": "Server test harness",
+     "status": "pending",
+     "files": {
+      "create": [
+       "portable-edms2/tests/helpers/server.js",
+       "portable-edms2/tests/server-harness.test.js",
+       "portable-edms2/pb_hooks/edms.pb.js",
+       "portable-edms2/pb_hooks/lib/paths.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [],
+      "produces": [
+       "startServer(opts?) -> Promise<{url, root, api(method, path, body?, token?) -> Promise<{status, body}>, login(username, pin) -> Promise<token>, upload(path, opJson, files:{name: {filename, bytes}}, token) -> Promise<{status, body}>, stop() -> Promise<void>}>",
+       "serverTest(name, fn): node:test wrapper that skips when bin/pocketbase.exe is missing and fails instead when EDMS_REQUIRE_SERVER=1",
+       "GET /api/edms/ping -> {ok:true, root} (kept as a health route)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-harness.test.js",
+       "code": "serverTest('harness: starts on a free port, answers ping, root is the temp folder, stops cleanly', async () => {\n  const s = await startServer();\n  const r = await s.api('GET', '/api/edms/ping');\n  assert.equal(r.status, 200); assert.equal(r.body.ok, true);\n  assert.equal(path.resolve(r.body.root), path.resolve(s.root));\n  await s.stop();\n  await assert.rejects(fetch(s.url + '/api/health'));\n});\nserverTest('harness: two servers run side by side', async () => { /* two startServer(); both answer ping; stop both */ });"
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "startServer: mkdtemp; run '<exe> superuser upsert admin@edms.test Test12345! --dir=<tmp>/pb_data' first; then spawn the exe DIRECTLY (child_process.spawn, no shell) with serve --http=127.0.0.1:<port from a listen(0) probe> --dir=<tmp>/pb_data --hooksDir, --migrationsDir, --publicDir pointing at the repo folders, env EDMS_ROOT=<tmp>, --dev=false; poll GET /api/health until 200 (10 s timeout, then kill and throw with the captured stderr). stop(): child.kill(), await 'exit', rm -rf tmp. Register process.on('exit') to kill every child still running. paths.js: root() = $os.getenv('EDMS_ROOT') || $os.getwd(); dccFiles() = root + '/dcc-files'; snapshots() = root + '/snapshots'. edms.pb.js: routerAdd GET /api/edms/ping."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "verify",
+       "run": "powershell -NoProfile -Command \"(Get-Process pocketbase -ErrorAction SilentlyContinue | Measure-Object).Count\"",
+       "expected": "0 (no server left running after the tests)"
+      },
+      {
+       "n": 6,
+       "kind": "commit",
+       "text": "test(edms2): server test harness on a temporary folder"
+      }
+     ]
+    },
+    {
+     "id": "T0.3",
+     "title": "Collections, seeded settings and users, PIN login and logging",
+     "status": "pending",
+     "files": {
+      "create": [
+       "portable-edms2/pb_migrations/1765100000_edms2_init.js",
+       "portable-edms2/pb_hooks/lib/core.js",
+       "portable-edms2/pb_hooks/lib/auth.js",
+       "portable-edms2/pb_hooks/lib/activity.js",
+       "portable-edms2/tests/server-auth.test.js"
+      ],
+      "modify": [
+       "portable-edms2/pb_hooks/edms.pb.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "startServer, serverTest (T0.2)",
+       "EDMS.model.createEmptyDb (v1)"
+      ],
+      "produces": [
+       "collections edms_meta, documents, revisions, transmittals, commentSheets, replySheets, additionRequests, activity (fields per globalConstraints and sharedInterfaces.activityRow)",
+       "users auth collection extended: username (unique), name, role (select of the 6 roles), partyId, active, mustChangePin, lastLoginAt, previousLoginAt; password min 4, max 4, pattern ^[0-9]{4}$; authToken duration 43200",
+       "auth.currentUser(e) -> user (throws 401 'Please log in again' without auth; 403 'Your account is disabled' when inactive)",
+       "auth.requireRole(e, roles[]) -> user (403 FORBIDDEN otherwise)",
+       "activity.log(app, {username, role, action, coll?, key?, docNo?, summary, details?})",
+       "routes: GET /api/edms/login-names, GET /api/edms/me, POST /api/edms/pin, POST /api/edms/logout"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-auth.test.js",
+       "code": "login-names lists 13 active users with display names; seeded admin1 has role 'sysadmin', vendor3 has partyId 'p_V3', agent has 'p_A', client 'p_B', dcc2 'p_CTRL', viewer ''.\nlogin('dcc1','0000') succeeds; GET /api/edms/me -> mustChangePin true.\nwrong PIN -> 400 and an activity row {action:'login_failed', username:'dcc1'} (read it back through the superuser API).\nPOST /api/edms/pin {old:'0000', pin:'0000'} -> 400; pin 'abcd' -> 400; pin '12345' -> 400; pin '4821' -> 200, then me.mustChangePin false and login with 4821 works, 0000 fails; activity has 'pin'.\nGET /api/collections/documents/records and /api/collections/users/records with dcc1's token -> 403 or 404 (closed API).\nsuperuser sets vendor2 active=false -> login refused; an existing vendor2 token gets 403 'Your account is disabled' on /api/edms/me.\nedms_meta 'settings' exists after first start: projectName 'New project', parties include p_CTRL, p_A, p_B, p_V1..p_V5 with codes CTRL, A, B, V1..V5; meta {version:0, numberFloor:{}, schemaVersion:2}. A restart does not seed twice."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "server-auth tests FAIL"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Migration: the default 'users' auth collection already exists in a fresh PocketBase: EXTEND it (add fields, set the password field's min/max/pattern, authToken.duration, passwordAuth.identityFields ['username'], all rules null). Create the other collections with rules null and a unique index on key. Seeding is NOT in the migration: in edms.pb.js onBootstrap (after e.next()) call auth.seedIfEmpty(e.app): if edms_meta 'settings' is missing, build settings from EDMS.model.createEmptyDb('New project') plus the five vendor parties and codes, write 'settings' and 'meta', and create the 13 users (email '<username>@edms.local', PIN 0000, mustChangePin true). lib/core.js requires the core files listed in globalConstraints. Login logging: onRecordAuthWithPasswordRequest for 'users' (check the exact hook name in pb_data/types.d.ts): look up the user by identity; if inactive throw 403; try e.next() and log 'login', set previousLoginAt = lastLoginAt and lastLoginAt = now, catch -> log 'login_failed' with the identity, rethrow."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): collections, seeded users, PIN login with activity log"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes",
+    "start-edms.cmd starts the server and http://localhost:8090/ shows the placeholder page",
+    "no pocketbase.exe process left after the tests"
+   ]
+  },
+  {
+   "id": "WP1",
+   "title": "Core v2 (pure, Node-tested): model v2, journal, status, progress, roles, scope",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP0"
+   ],
+   "executionLog": [],
+   "goal": "Everything the server and browser need to know about v2 data, written as pure synchronous functions with Node tests.",
+   "tasks": [
+    {
+     "id": "T1.1",
+     "title": "Model v2, the change journal and the number floor",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/core/model.js",
+       "pb_public/app/js/core/numbering.js",
+       "tests/model.test.js"
+      ],
+      "create": [
+       "pb_public/app/js/core/journal.js",
+       "tests/journal.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "v1 model, numbering"
+      ],
+      "produces": [
+       "model.SCHEMA_VERSION = 2; model.migrate(db) upgrades schemaVersion 1 -> 2 (sharedInterfaces.db): revisions file -> files ([] when null, else [{path:file, name: last path segment, size:null}]); commentSheets forwardedTrId null, note ''; documents manHours null, asBuiltDate null; settings.progress preset, maxUploadMb 200, mdlImportedAt null, numbering.ar 'AR-{0000}', CM result appended when missing, parties without code get one from their name (A-Z 0-9 only, upper case, max 20, made unique with -2, -3); settings.views deleted; additionRequests []",
+       "model collections include 'additionRequests' (id prefix 'ar'); validation: manHours null or a number >= 0; asBuiltDate null or ISO date; files an array of {path, name, size}; party code unique and 1-20 chars of A-Z a-z 0-9 -; additionRequests state in the 3 values",
+       "journal and numberFloor per sharedInterfaces",
+       "EDMS.journal.changes per sharedInterfaces.journalChanges"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/journal.test.js + additions to tests/model.test.js",
+       "code": "migrate(v1 sample db from tests/fixtures/sample-data.js) -> schemaVersion 2, every revision has files[], CM is in reviewResult, settings.views is gone, validateDb(db) is [].\nwith db.__journal = []: model.add, model.update, model.remove each push one entry; inside model.batch the entries are still pushed one by one; removeCustomField('cf01') pushes an update entry for every document that had cf01 and none for the others.\nwithout db.__journal nothing breaks (v1 behaviour).\njournal.changes: add+update -> one upsert with the final record; add+remove -> nothing; update+remove -> one remove; a parties change -> settingsChanged true and docIds 'all'; a transmittal upsert -> docIds of all its items; ids are unique in docIds.\nnumbering: db with TR-OUT-0003 and __numberFloor {trOut: 7} -> nextNumber 'TR-OUT-0008'; floor 2 -> 'TR-OUT-0004'.\nvalidateDb ignores __journal and __numberFloor."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Implement as listed in 'produces'. journal.js has no other dependencies than EDMS.model."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): model v2, change journal, number floor"
+      }
+     ]
+    },
+    {
+     "id": "T1.2",
+     "title": "Status: reviewers never review their own documents, CM; progress module",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/core/status.js",
+       "tests/status.test.js"
+      ],
+      "create": [
+       "pb_public/app/js/core/progress.js",
+       "tests/progress.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "model v2 (T1.1)"
+      ],
+      "produces": [
+       "status: for a document whose originatorId equals settings.reviewers[k].partyId, reviewer k counts as not enabled (pending, results, closing all ignore it)",
+       "EDMS.progress per sharedInterfaces.progress"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/progress.test.js + additions to tests/status.test.js",
+       "code": "agent-originated doc (originatorId p_A), sent to B only, B returns AP -> CLOSED (A ignored); sent to A by mistake -> A not listed as pending.\nCM result -> state REVISE, stateLabel 'Revise – CM', ball Originator.\nprogress preset; doc manHours 100: not issued -> 0; IFR rev -> 30; IFA -> 60; AFC target issued with purpose AFC, not closed -> stage IFA, 60; closed AFC -> 90; asBuiltDate set -> AB_FB, 100; asBuiltDate after asOf -> 90; IFI target issued IFI -> closed IFI, 100; AFC target with revs IFR then IFI -> stage IFR, 30.\nsummarize over docs [100 h at 30, 300 h at 90, null h] -> manHours 400, earned 300, pct 75.0, missingManHours 1; all manHours 0 -> pct 0.\nsettings.progress.IFR changed to 40 -> percent 40 (map is read live).\nmonthly('2026-01','2026-03') -> 3 points with asOf 2026-01-31, 2026-02-28, 2026-03-31."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "status.js: compute the enabled reviewer list per document instead of once per context. progress.js: pure, uses EDMS.status.of/all."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): own-document review rule, Commented, progress"
+      }
+     ]
+    },
+    {
+     "id": "T1.3",
+     "title": "Roles and the vendor scope",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/core/roles.js",
+       "pb_public/app/js/core/scope.js",
+       "tests/scope.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "status (T1.2)",
+       "model v2"
+      ],
+      "produces": [
+       "EDMS.roles and EDMS.scope per sharedInterfaces"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/scope.test.js",
+       "code": "Fixture: two vendors V1, V2, one TR-OUT to A carrying one V1 doc and one V2 doc, a returned CRS from A on the V1 doc not yet forwarded, a forwarded CRS on another V1 doc, a V2 addition request.\nforUser(db, vendor1): no V2 docNo/title/party id/name/file path anywhere in JSON.stringify(result) (search the string for each V2 value); the shared TR-OUT is present with only the V1 item and toId p_A kept, file and notes null; the unforwarded CRS is absent, the forwarded one present; settings.parties ids are exactly [p_CTRL, p_A, p_B, p_V1] (in any order); no V2 addition request.\nRF1 status: status.of(forUser(db, vendor1), v1DocUnderReview) has state UNDER_REVIEW and ball 'A', same as on the full db.\nDeliberate gap (pin it, do not 'fix' it): after A returns on that doc and before forwarding, the full db says WITH_CTRL / Controller while the vendor db still says UNDER_REVIEW / A.\nforUser(db, dcc) and (db, viewer) deep-equal the db without runtime fields; forUser never mutates its input.\nroles.reviewerKey: agent -> 'A', client -> 'B', vendor -> null."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Pure functions; scope builds a new db (JSON clone, then filter)."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): roles and vendor scope"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "node --test \"portable-edms2/tests/**/*.test.js\" passes (no server needed for WP1)"
+   ]
+  },
+  {
+   "id": "WP2",
+   "title": "The op registry (pure, Node-tested)",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP1"
+   ],
+   "executionLog": [],
+   "goal": "Every v2 write is a named op with its role check, forced fields and state checks, runnable on any db in Node.",
+   "tasks": [
+    {
+     "id": "T2.1",
+     "title": "Op registry, originator and reviewer ops",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/core/ops.js",
+       "tests/ops.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "actions (v1)",
+       "status, roles (WP1)"
+      ],
+      "produces": [
+       "EDMS.ops per sharedInterfaces.opsRun",
+       "submit {items:[{docId, rev, purpose, files:[file+], reply?:{answersCrsIds:[], file?}}], file?, notes?} (vendor, agent) -> actions.receiveFromOriginator with fromId = user.partyId, date = ctx.today",
+       "requestAddition {fields:{docNo, title, docClass, targetFinal, manHours, custom}, reason} (vendor, agent) -> additionRequests record, state 'pending', number from 'ar'",
+       "returnComments {items:[{docId, revId, result, file?, note?}], file?, notes?} (agent as A, client as B) -> actions.receiveFromReviewer with reviewer = roles.reviewerKey, date = ctx.today, then sets note on each sheet"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/ops.test.js",
+       "code": "names() contains all opNames; allowed(viewer, 'submit') false; allowed(vendor, 'forwardToReviewers') false; run by a disallowed role throws FORBIDDEN (status 403).\nsubmit by vendor1 on a V2 document -> FORBIDDEN; on own doc in state AWAIT_ORIG with one file -> revision with files, TR-IN fromId p_V1, date = ctx.today even when args.date is given; on own doc WITH_CTRL or UNDER_REVIEW -> BAD_STATE (409) 'is with the controller' / 'is under review'; on a CLOSED own doc -> allowed (re-issue); an item without files -> REQUIRED.\nrequestAddition stores partyId and requestedBy from the user, never from args.\nreturnComments by client on a doc pending with B for that revId -> CRS reviewer 'B' with note; on a doc not pending with B -> BAD_STATE; result CM without file -> REQUIRED; result AP without file -> allowed; agent returning on its own document -> BAD_STATE."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "ops.js: a table {name: {roles:[...], upload:boolean, run(db, user, args, ctx)}}; run wrappers copy only the allowed args, set forced fields, check state with EDMS.status.of(db, docId, ctx.today), then call the v1 action. Errors carry status."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): op registry with originator and reviewer ops"
+      }
+     ]
+    },
+    {
+     "id": "T2.2",
+     "title": "DCC and sys admin ops",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/core/ops.js",
+       "pb_public/app/js/io/import.js",
+       "tests/ops.test.js",
+       "tests/import.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "T2.1"
+      ],
+      "produces": [
+       "forwardToReviewers {items:[{docId, revId}], reviewers:['A'|'B'], date?, purpose?, notes?}: each doc must be WITH_CTRL (else BAD_STATE '<docNo> was already forwarded'); a reviewer that originated a doc -> BAD_STATE '<reviewer> cannot review its own document'",
+       "forwardComments {crsIds:[], date?, notes?}: refuse a CRS with forwardedTrId set (BAD_STATE 'already forwarded'); group by the document's originatorId; one actions.forwardToOriginator per group with items {docId, revId}; then model.update each CRS forwardedTrId = that TR id",
+       "decideAddition {id, approve:boolean, fields?, reason?}: only 'pending' requests (else BAD_STATE); approve creates the document from request.fields merged with fields, originatorId = request.partyId, and sets decision; reject needs reason (REQUIRED)",
+       "addDocument {docNo, title, originatorId, docClass, targetFinal, manHours?, custom?}",
+       "markAsBuilt {docId, date|null}: date set only when status is CLOSED and targetFinal is AFC, AFD or AFP (else BAD_STATE); null clears it",
+       "importMdl {rows, mapping}: refused with MDL_DONE when settings.mdlImportedAt is set; calls importer.apply(db, rows, mapping, {createParties:false, manHours:true}); unknown originator -> the row is an error, nothing imported; sets mdlImportedAt = ctx.today",
+       "record.update {coll, id, patch, base}: coll in documents, revisions, transmittals, commentSheets, replySheets; CONFLICT when any key of base differs from the current record value (JSON compare); then model.update",
+       "record.remove {coll, id}: model.remove (v1 IN_USE rules apply)",
+       "v1.<action> {v1 args}: the v1 actions unchanged (DCC records on behalf of others, dates editable)",
+       "settings.<name> {args:[...]}: whitelisted model mutators: addListValue, removeListValue, updateReviewResult, setReviewerEnabled, renameReviewer, addCustomField, updateCustomField, removeCustomField, updateParty, setNumbering (new: model.setNumbering(db, key, pattern) validating the {0000} counter), addParty (model.add(db,'parties', rec))",
+       "admin.setProjectName {name} (sysadmin): non-blank, max 120 chars",
+       "admin.setProgress {map} (sysadmin): every value an integer 0..100; keys must be NOT_ISSUED, AB_FB or a code in issuePurpose/finalStatus (else BAD_CODE)",
+       "importer.apply(db, rows, mapping, opts?) -> v1 result; opts.createParties false turns unknown originators into row errors; the 'Man-hours' column (aliases 'Man Hours', 'MH', 'Manhours') maps to manHours (number, blank -> null, invalid -> row error)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "additions to tests/ops.test.js and tests/import.test.js",
+       "code": "forwardToReviewers twice on the same doc -> second BAD_STATE with 'already forwarded'; to A for an agent-originated doc -> BAD_STATE.\nforwardComments of CRS from two vendors -> two TR-OUTs (one per vendor), each CRS has forwardedTrId; again -> BAD_STATE.\ndecideAddition approve -> document with request's partyId; reject without reason -> REQUIRED; deciding twice -> BAD_STATE.\nmarkAsBuilt on an open AFC doc -> BAD_STATE; on closed AFC -> asBuiltDate set; on closed IFI -> BAD_STATE.\nimportMdl first time -> documents with manHours; second time -> MDL_DONE (409); unknown originator 'Acme' -> error, db unchanged.\nrecord.update with stale base {title:'old'} after someone changed the title -> CONFLICT; with current base -> updated.\nsettings.removeCustomField by dcc ok; by vendor FORBIDDEN; admin.setProgress {IFR: 101} -> error; {XYZ: 5} -> BAD_CODE; by dcc FORBIDDEN."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Extend ops.js and importer.apply as listed."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): DCC and sys admin ops"
+      }
+     ]
+    },
+    {
+     "id": "T2.3",
+     "title": "Journal round trip for every op",
+     "status": "pending",
+     "files": {
+      "create": [
+       "tests/ops-journal.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "T2.1, T2.2",
+       "journal.changes (T1.1)"
+      ],
+      "produces": []
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/ops-journal.test.js",
+       "code": "For EVERY name in ops.names() (the test fails if a name has no case): build a fixture db, take a fake store = deep copy (collections by id + settings JSON), set db.__journal = [], run the op with a suitable user and args, apply journal.changes(db, settingsBefore) to the fake store (upserts replace, removes delete, settings replaced when settingsChanged), rebuild a db from the store and assert it deep-equals the in-memory db (runtime fields removed)."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Fix any journal hole the test finds in model/ops/import (that is the point of this task); record each fix in executionLog."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "test(edms2): every op persists exactly through the journal"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "node --test \"portable-edms2/tests/**/*.test.js\" passes",
+    "tests/ops-journal.test.js covers every op name"
+   ]
+  },
+  {
+   "id": "WP3",
+   "title": "Server data path: op route with transaction and logging, scoped read, files",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP2"
+   ],
+   "executionLog": [],
+   "goal": "The server is the only writer: ops run in one transaction, persist from the journal, log activity and status changes; vendors read only their scope; uploads are checked and copied.",
+   "tasks": [
+    {
+     "id": "T3.1",
+     "title": "Store, op route, activity and status logging, concurrency",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_hooks/lib/store.js",
+       "pb_hooks/lib/ops-route.js",
+       "tests/server-ops.test.js",
+       "tests/fixtures/make-big.js"
+      ],
+      "modify": [
+       "pb_hooks/edms.pb.js",
+       "pb_hooks/lib/activity.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "ops, journal, status (WP1-2)",
+       "auth (T0.3)"
+      ],
+      "produces": [
+       "store.loadDb(app) -> db (migrated, __journal [], __numberFloor from meta): one 'SELECT json_group_array(json(data))' per collection plus edms_meta",
+       "store.persist(app, db, settingsBeforeJson, user, ctx) -> {version}: applies journal.changes, updates lastState of affected docs and writes 'status' activity rows where it changed, raises numberFloor, increments meta.version",
+       "POST /api/edms/op (JSON form)",
+       "GET /api/edms/version"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-ops.test.js",
+       "code": "dcc1 runs addDocument over HTTP -> 200 {result, version:1}; GET as superuser shows the documents row with key = result.id; activity has one 'op' row and one 'create' row with docNo.\nvendor1 runs forwardToReviewers -> 403 {code:'FORBIDDEN'}; nothing written (version unchanged).\nfull cycle over HTTP: dcc imports a 2-doc MDL; vendor1's JSON submit without files is refused REQUIRED (uploads come in T3.3), so dcc records the submission with v1.receiveFromOriginator; dcc forwards to A and B; activity has 'status' rows 'Awaiting originator -> With controller' and 'With controller -> Under review' for that docNo.\nRF2: two concurrent forwardToReviewers on the same doc (Promise.all) -> exactly one 200 and one 409 'already forwarded'; TR-OUT numbers distinct.\na settings.setReviewerEnabled(B, false) op recomputes lastState for all docs.\nPerf (only when EDMS_PERF=1): make-big.js builds 10,000 docs / 50,000 revisions / 1,000 TRs / 50,000 CRS directly into a fresh pb_data through the superuser API or SQL; one forwardToReviewers op end to end < 5 s; settings.setReviewerEnabled < 15 s; GET /api/edms/db for dcc < 3 s. Record timings in executionLog."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "server-ops tests FAIL"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "ops-route: user = auth.currentUser(e); body {name, args}; if !ops.allowed -> 403; $app.runInTransaction((tx) => { db = store.loadDb(tx); settingsBefore = JSON.stringify(db.settings); result = EDMS.ops.run(db, user, name, args, {today}); version = store.persist(tx, db, settingsBefore, user, {today}); activity.log(tx, {action:'op', summary: name + ...}) }); map thrown errors to {code, message} with err.status || 400. store.persist writes one 'create'/'update'/'delete' activity row per upsert/remove with docNo when known. lastState: for affected docIds (or all) compute EDMS.status.of(db, id, today).stateLabel, compare with the column, write 'status' rows 'from -> to'. Every call inside uses tx."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "verify",
+       "run": "EDMS_PERF=1 EDMS_REQUIRE_SERVER=1 node --test portable-edms2/tests/server-ops.test.js",
+       "expected": "perf budgets met; timings recorded"
+      },
+      {
+       "n": 6,
+       "kind": "commit",
+       "text": "feat(edms2): op route with transaction, journal persistence and activity log"
+      }
+     ]
+    },
+    {
+     "id": "T3.2",
+     "title": "Scoped read route and status-changes route",
+     "status": "pending",
+     "files": {
+      "create": [
+       "tests/server-read.test.js"
+      ],
+      "modify": [
+       "pb_hooks/edms.pb.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "store.loadDb (T3.1)",
+       "scope.forUser (T1.3)"
+      ],
+      "produces": [
+       "GET /api/edms/db -> {db: scope.forUser(db, user), version, today, user}",
+       "GET /api/edms/status-changes?limit=50 -> rows, newest first, 403 for vendors"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-read.test.js",
+       "code": "RF1 over HTTP with the T1.3 fixture loaded through ops: vendor1's /api/edms/db body (as text) contains none of vendor2's docNo, title, party id or name, file paths, notes; vendor1's shared doc computes UNDER_REVIEW ball A in Node from that payload; dcc's payload has everything; runtime fields absent from every payload.\nstatus-changes: viewer gets rows with action 'status'; vendor1 -> 403; limit capped at 200.\nversion route returns meta.version and works for every role."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Read with $app (outside a transaction)."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): scoped read route"
+      }
+     ]
+    },
+    {
+     "id": "T3.3",
+     "title": "Uploads: checks, dcc-files, multipart ops, file route",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_hooks/lib/files.js",
+       "tests/server-files.test.js",
+       "tests/fixtures/files/ (tiny real pdf, dwg header file, docx, xlsx, pptx, docm, xlsx with xl/macrosheets/, exe)"
+      ],
+      "modify": [
+       "pb_hooks/lib/ops-route.js",
+       "pb_hooks/edms.pb.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "ops-route (T3.1)"
+      ],
+      "produces": [
+       "multipart POST /api/edms/op: part 'op' JSON; each {upload:'fN'} replaced by {path, name, size} after checkUpload + storeUpload; the folder is chosen from the op: submit item files -> <party code>/<docNo>/<rev>/, reply file and returnComments item file -> same folder with the sheet number prefix (numbers are known only after run: store into a temp name inside dcc-files/.incoming/ first, run the op, then $os.rename to the final name inside the transaction callback, and delete the temp files if the op throws)",
+       "POST /api/edms/file-token -> {token} (the auth record's newFileToken(); check the method name in types.d.ts)",
+       "GET /api/edms/file?path&token: token valid, user active, path inside dcc-files (reject '..' and absolute paths), and the user may read the record that links the path (for a vendor: the path must appear in their scope.forUser db)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-files.test.js",
+       "code": "vendor1 submits one doc with a real PDF and a DOCX -> 200; files exist at dcc-files/V1/<docNo>/<rev>/ with identical bytes; revision.files has both relative paths.\nRF4: exe renamed .pdf -> 400 'not a real PDF', nothing written (dcc-files/.incoming empty, no revision); .docm -> 400 type not allowed; docx with vbaProject -> 400 'contains macros'; xlsx with xl/macrosheets/ -> 400; 0 bytes -> 400; maxUploadMb set to 1 and a 2 MB pdf -> 400 'over 1 MB'; name '../x.pdf' -> stored as '_x.pdf' inside the doc folder; 'CON.pdf' -> '_CON.pdf'; same name twice -> second gets ' (2)'.\nclient returns CM with a CRS file -> stored with prefix 'CRS-0001 '.\nfile route: vendor1 opens own file -> 200 bytes equal; vendor1 opens vendor2's path -> 403; '../pb_data/data.db' -> 400; expired/forged token -> 401; viewer opens any linked file -> 200."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "files.js: header check reads only the first 16 bytes (toString(reader, 16)); OOXML reads the whole file as text once for the entry-name scan; writing uses the bytes slice directly ($os.writeFile), never toString of a large file. bodyLimit middleware on the op route: 2048 MB; the per-file limit is settings.maxUploadMb."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): checked uploads into dcc-files and the file route"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes",
+    "perf timings of T3.1 recorded in executionLog",
+    "no pocketbase.exe left running"
+   ]
+  },
+  {
+   "id": "WP4",
+   "title": "Browser foundation: HTTP client, controller, login, DCC parity with v1 screens",
+   "status": "pending",
+   "sessionBudget": "full session (the largest UI package; split T4.3 into WP4b if the session runs short)",
+   "dependsOn": [
+    "WP3"
+   ],
+   "executionLog": [],
+   "goal": "Users log in at http://<host>:8090; the DCC can do everything v1's editor could, through the server; other roles read.",
+   "tasks": [
+    {
+     "id": "T4.1",
+     "title": "HTTP client, controller rewrite, login and PIN screens",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/storage/http.js",
+       "pb_public/app/js/ui/login.js",
+       "tests/app2.test.js"
+      ],
+      "modify": [
+       "pb_public/app/js/app.js (rewrite)",
+       "pb_public/index.html (script list: core incl. new modules, io, storage/http.js, ui, app.js)"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "http routes (sharedInterfaces.http)",
+       "EDMS.ops (WP2)"
+      ],
+      "produces": [
+       "EDMS.http: token() / setToken(t) (localStorage 'edms2.token'), loginNames(), login(username, pin) -> user, me(), changePin(old, pin), logout(), getDb() -> {db, version, today, user}, version(), op(name, args) -> {result, version}, send(name, args, files) -> {result, version}, fileUrl(path) -> Promise<string> (fetches a file token), admin(method, path, body). Errors: Error{code, message, status}; status 401 clears the token.",
+       "EDMS.app (sharedInterfaces.appOp) with state {user, db, version, today, mode:'edit' for dcc else 'read', status:{kind:'clean'|'saving'|'error', message}, asOf}; init(deps {http, ui, store, setTimer, clearTimer, now}); boot(); load(); op(name, args); send(name, args, files); logout(); views.get() / views.set(list) (localStorage 'edms2.views.<username>'); polling every 20 s: a newer version reloads the db when no form is open (ui.isFormOpen()), else shell shows 'New changes - Reload'",
+       "EDMS.ui.login.show() -> Promise<user> (name list + PIN field, Enter submits); EDMS.ui.login.changePin(force:boolean) -> Promise<void> (blocks the app while mustChangePin)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/app2.test.js (Node, controller with a fake http and fake ui)",
+       "code": "boot without a token -> ui.login.show called; after login with mustChangePin -> ui.login.changePin(true) before load.\nop: a validation error throws synchronously and sends nothing; a valid op changes state.db at once, status 'saving', then after the fake server resolves the db is replaced by getDb() and status 'clean'.\na second op while saving -> throws BUSY synchronously ('Saving, please wait').\nserver rejects with 409 -> ui.showError called with the message and the db reloaded.\nRF5: op or send gets 401 -> token cleared, ui.login.show called, the caller's promise rejects with code 'AUTH' and the open form is not closed (ui.closeForm not called); 403 'Your account is disabled' -> showError, no reload loop.\npolling: version unchanged -> no reload; newer version and no form open -> reload; form open -> shell flag 'stale' set, no reload.\nmode is 'edit' only for dcc."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "app.js keeps v1's DOM-free controller style (talks to the page only through EDMS.ui); boot() is the only DOM code. login.js builds its screens with ui.h."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): HTTP client, controller and PIN login"
+      }
+     ]
+    },
+    {
+     "id": "T4.2",
+     "title": "Shell v2 and the DCC call-site conversion",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/ui/shell.js",
+       "pb_public/app/js/ui/doc-panel.js",
+       "pb_public/app/js/ui/import-view.js",
+       "pb_public/app/js/ui/register.js",
+       "pb_public/app/js/ui/settings.js",
+       "pb_public/app/js/ui/sheets.js",
+       "pb_public/app/js/ui/transmittals.js",
+       "tests/doc-panel.test.js",
+       "tests/register.test.js",
+       "tests/sheets.test.js",
+       "tests/transmittals.test.js",
+       "tests/settings.test.js",
+       "tests/import-view.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "EDMS.app (T4.1)"
+      ],
+      "produces": [
+       "shell header: project name, '<display name> · <role label>', Change PIN, Log out, save status, 'New changes - Reload' flag; no Edit/Done/lock UI",
+       "tabs per role: Dashboard (all; filled in WP5-6), Register (all), Transmittals and Sheets (dcc, agent, client, viewer, sysadmin read; vendors see their own through the dashboard), Import (dcc, only while settings.mdlImportedAt is null), Settings (dcc), Admin (sysadmin; WP7)",
+       "register: Man-hours column available in the column chooser; views via EDMS.app.views",
+       "file links: revision.files listed by name; clicking calls EDMS.http.fileUrl(path) then opens a new tab"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "code",
+       "text": "Convert every v1 commit call site (the list below is complete as of 2026-12-07; grep 'commit(' to confirm none is left): doc-panel.js:150 helper -> app.op('record.update', {coll, id, patch, base}) where base holds the previous values of the patched keys; import-view.js:211 -> app.op('importMdl', {rows, mapping}); register.js:452 and :467 -> app.views.set(...); settings.js:59 wrapper -> each caller becomes app.op('settings.<mutator>', {args}) (project name and progress are NOT on the DCC Settings page any more); sheets.js:157 -> record.remove, :169 -> record.update with base; transmittals.js:309 -> record.remove, :556 -> app.op('v1.' + ACTION[kind], args). Remove every reference to enterEdit, doneEditing, adapter, lock and download mode."
+      },
+      {
+       "n": 2,
+       "kind": "test",
+       "text": "update the UI unit tests",
+       "code": "Tests that only exercised pure helpers stay. Tests that called EDMS.app.commit are rewritten against a fake EDMS.app.op recording (name, args): settings 'add custom field' records settings.addCustomField with the label; sheets delete records record.remove {coll:'commentSheets', id}; doc-panel title edit records record.update with base {title: old}. List deleted and rewritten tests in executionLog."
+      },
+      {
+       "n": 3,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass; grep -n 'commit(' portable-edms2/pb_public/app/js finds nothing"
+      },
+      {
+       "n": 4,
+       "kind": "commit",
+       "text": "feat(edms2): role-aware shell and DCC screens on server ops"
+      }
+     ]
+    },
+    {
+     "id": "T4.3",
+     "title": "End-to-end harness in headless Chrome; DCC parity run",
+     "status": "pending",
+     "files": {
+      "create": [
+       "tests/helpers/chrome.js",
+       "tests/e2e-dcc.test.js",
+       "tests/fixtures/mdl-small.csv (10 documents over V1, V2 and A, with Man-hours)"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "startServer (T0.2)",
+       "the shipped pb_public"
+      ],
+      "produces": [
+       "chrome.js: openPage(url) -> {eval(expr) -> value, click(selector), type(selector, text), upload(selector, filePath), waitFor(expr, ms), consoleErrors(), close()} over CDP (reuse the approach of tools/cdp-eval.js; spawn Chrome directly, kill on stop); skipped like server tests when Chrome is missing"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/e2e-dcc.test.js",
+       "code": "dcc1 logs in with 0000, is forced to set 4821, sees the Dashboard and Register tabs and Import; imports mdl-small.csv; the register shows 10 documents with Man-hours; second import is not offered (Import tab gone).\nRecords a submission with the v1 Transmittals form, forwards to A and B, edits a document title in the side panel, adds a custom field in Settings, deletes a comment sheet in Sheets: each change survives a page reload (it came from the server).\nviewer logs in: no Import or Settings tab; register is read-only (no inputs in the doc panel).\nno console errors in any page."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Drive only through the UI; read results back through the superuser API."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "test(edms2): end-to-end DCC parity in headless Chrome"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes",
+    "a person-free CDP run is logged as automated in executionLog, as in v1"
+   ]
+  },
+  {
+   "id": "WP5",
+   "title": "Vendor and reviewer dashboards, compose forms, addition requests",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP4"
+   ],
+   "executionLog": [],
+   "goal": "Vendors submit and follow their documents; the review agent and the client return comment sheets; the agent submits its own documents.",
+   "tasks": [
+    {
+     "id": "T5.1",
+     "title": "Dashboard tab, vendor dashboard, compose transmittal, addition request form",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/ui/dashboard.js",
+       "pb_public/app/js/ui/compose.js",
+       "pb_public/app/js/ui/additions.js",
+       "tests/dashboard.test.js",
+       "tests/compose.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "EDMS.app.send, EDMS.status, EDMS.roles"
+      ],
+      "produces": [
+       "dashboard.sections(db, user, asOf) -> [{id, title, count, rows}] (pure; one builder per role)",
+       "vendor sections: 'Ball in my court' (own docs with ball 'Originator', incl. not issued), 'Comment sheets for me' (own forwarded CRS; 'new' = forwarding TR date on or after the date of user.previousLoginAt; all are new when it is null), 'My submissions' (TR-IN from own party), 'My addition requests'",
+       "compose.openSubmit(docIds) form: per document rev (suggested next letter after latestRev.rev, editable), purpose (issuePurpose list), files (multiple; first is main), optional reply sheet (answers the latest CRS of each enabled reviewer by default) with a file; transmittal cover file and notes; Send -> app.send('submit', args, files)",
+       "additions.openRequest() form; vendor/agent dashboards list requests with state and decision reason"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/dashboard.test.js, tests/compose.test.js (pure parts)",
+       "code": "vendor sections on the scope fixture: ball-in-my-court lists own AWAIT_ORIG and not-issued docs only, sorted by days waiting desc; a CRS forwarded on or after previousLoginAt's date is marked new, an older one is not; previousLoginAt null marks all new.\ncompose.buildSubmitArgs(formState) -> args with {upload:'f1'..} refs in order and the files map; an item without a file -> validation message 'Add at least one file for <docNo>'; suggested rev after 'B' is 'C', after '0' is '1', none -> 'A'.\naddition form: docNo required, duplicate of an existing docNo in the vendor's view -> message."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "dashboard.js registers tab {id:'dashboard', label:'My dashboard'} first; render calls the role's section list and draws tables with ui.h; row click opens the doc panel."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): vendor dashboard, compose transmittal, addition requests"
+      }
+     ]
+    },
+    {
+     "id": "T5.2",
+     "title": "Reviewer dashboards and the return form; the agent's own documents",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/ui/dashboard.js",
+       "pb_public/app/js/ui/compose.js",
+       "tests/dashboard.test.js",
+       "tests/compose.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "T5.1"
+      ],
+      "produces": [
+       "reviewer sections: 'Ball in my court' (docs whose status.reviewers[key].pending), 'Recently returned' (own last 20 CRS); agent also gets the vendor sections for documents it originated",
+       "compose.openReturn(docIds) form: per doc result (reviewResult list incl. CM), comment sheet file (required unless the result approves), note; cover file, notes; Send -> app.send('returnComments', ...)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "additions to the T5.1 tests",
+       "code": "client's ball-in-my-court lists docs pending with B only; agent's excludes its own documents and includes vendor docs pending with A; agent sees an 'My own documents' group built like the vendor sections.\nbuildReturnArgs: CM without file -> message 'Add the comment sheet file for <docNo>'; AP without file -> ok."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Reuse the T5.1 table and form helpers."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): reviewer dashboards and return form"
+      }
+     ]
+    },
+    {
+     "id": "T5.3",
+     "title": "Cross-role end-to-end",
+     "status": "pending",
+     "files": {
+      "create": [
+       "tests/e2e-roles.test.js",
+       "tests/fixtures/files/real.pdf (small valid PDF)"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "T4.3 harness"
+      ],
+      "produces": []
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/e2e-roles.test.js",
+       "code": "dcc1 imports mdl-small.csv; vendor1 submits a V1 doc with real.pdf; dcc1 forwards to A and B from the Transmittals form (the DCC dashboard comes in WP6); client returns CM with a file; agent returns AP; dcc1 forwards the comments; vendor1 sees two comment sheets marked new and opens the CM file (new tab gets HTTP 200); vendor2's register and dashboard show none of V1's documents.\nvendor1 requests an addition; it shows as pending.\nRF5: superuser disables vendor1 while vendor1's compose form is open; Send shows 'Your account is disabled' and the form stays open with its rows."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "UI only, results checked through the superuser API."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "test(edms2): vendor, reviewer and DCC end to end"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes"
+   ]
+  },
+  {
+   "id": "WP6",
+   "title": "DCC and viewer dashboards; progress panels; AB-FB; man-hours in the register",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP5"
+   ],
+   "executionLog": [],
+   "goal": "The DCC works from three activity lists plus addition requests; everyone sees summary and progress; the viewer sees recent status changes.",
+   "tasks": [
+    {
+     "id": "T6.1",
+     "title": "DCC dashboard and actions; AB-FB; register progress columns",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "pb_public/app/js/ui/dashboard.js",
+       "pb_public/app/js/ui/additions.js",
+       "pb_public/app/js/ui/doc-panel.js",
+       "pb_public/app/js/core/query.js",
+       "tests/dashboard.test.js",
+       "tests/query.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "ops forwardToReviewers, forwardComments, decideAddition, addDocument, markAsBuilt (WP2)",
+       "EDMS.progress (T1.2)"
+      ],
+      "produces": [
+       "dcc sections: 'From vendors' (incoming TRs from an originator party with at least one item doc in WITH_CTRL; action Forward to A / B / both, default both enabled reviewers minus a doc's own originator), 'From review agent' and 'From client' (CRS of A / B with forwardedTrId null; action Forward to vendor, multi-select), 'Addition requests' (pending; Approve opens the request's fields for edits, Reject asks a reason); buttons 'Upload MDL' (only while mdlImportedAt is null; opens the Import tab) and 'Add document'",
+       "doc panel (dcc): 'Mark As-Built - Final Book' with a date for closed AFC/AFD/AFP docs, 'Clear As-Built'",
+       "query field catalog: manHours (number), progressStage (text), progressPct (number) usable in filters, grouping and export"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "additions to tests/dashboard.test.js and tests/query.test.js",
+       "code": "From vendors lists a TR-IN whose doc is WITH_CTRL and drops it once forwarded; From client lists only B's unforwarded CRS; forwarding defaults exclude A for an agent-originated doc.\nregister rows have progressStage 'IFA' and progressPct 60 for an issued, unapproved AFC doc; grouping by progressStage works; export includes the three columns."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Actions call app.op with the ops from WP2; disable the action button while saving."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): DCC dashboard, As-Built, progress columns"
+      }
+     ]
+    },
+    {
+     "id": "T6.2",
+     "title": "Progress panels, summary and the viewer dashboard",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/ui/progress-view.js",
+       "tests/progress-view.test.js"
+      ],
+      "modify": [
+       "pb_public/app/js/ui/dashboard.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "EDMS.progress, GET /api/edms/status-changes"
+      ],
+      "produces": [
+       "progress-view.summaryPanel(db, asOf, docIds) (counts by state, by ball-in-court, by final status), progressPanel(db, asOf, docIds, groupField) (overall %, by vendor, by a chosen field; 'N documents have no man-hours'), monthlyLine(db, from, to, docIds) (inline SVG line, months on x, % on y), statusChangesPanel(rows) (date, docNo, from -> to, by)",
+       "viewer dashboard = statusChanges (last 50) + summary + progress + monthly line; every other role gets summary + progress scoped to what it reads, below its own sections; vendors get no status-changes panel"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/progress-view.test.js",
+       "code": "panel data builders (pure) on the scope fixture: overall pct equals progress.summarize; by-vendor rows sum to the overall man-hours; monthly line over 3 months returns 3 points.\nthe monthly line is skipped with the note 'Monthly line hidden: too many documents' when it takes over 2 s for the current db (time it; record the 10k timing in executionLog)."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Before drawing the line, load the dataviz skill (chart look and colours). Keep the SVG dependency-free."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): progress, summary and viewer dashboard"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes",
+    "a CDP run screenshots each role's dashboard into the scratchpad for the executor to look at (not committed)"
+   ]
+  },
+  {
+   "id": "WP7",
+   "title": "Sys admin: users, project, progress map, snapshots and restore, activity log",
+   "status": "pending",
+   "sessionBudget": "full session",
+   "dependsOn": [
+    "WP6"
+   ],
+   "executionLog": [],
+   "goal": "The sys admin manages accounts, the project name and the progress map, restores a daily snapshot, and reads the activity log.",
+   "tasks": [
+    {
+     "id": "T7.1",
+     "title": "User admin routes and the Admin tab (project, users, progress map)",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_public/app/js/ui/admin.js",
+       "tests/server-users.test.js",
+       "tests/admin.test.js"
+      ],
+      "modify": [
+       "pb_hooks/edms.pb.js",
+       "pb_hooks/lib/auth.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "admin.setProjectName, admin.setProgress ops (T2.2)"
+      ],
+      "produces": [
+       "GET /api/edms/users -> [{id, username, name, role, partyId, active, mustChangePin, lastLoginAt}]; POST /api/edms/users {username, name, role, partyId, pin}; PATCH /api/edms/users/{id} {username?, name?, role?, partyId?, active?, pin?}. Rules: username matches ^[a-z0-9._-]{2,30}$ and is unique (case-insensitive); vendor/agent/client need a partyId of the right kind (vendor: an originator party; agent: reviewer A's party; client: reviewer B's party); dcc gets p_CTRL; a PIN set by the admin sets mustChangePin true; at least one active sysadmin must remain; an admin cannot disable or demote themself. Every change writes a 'user' activity row without PIN values.",
+       "Admin tab sections: Project (name), Users (table with rename, reset PIN, add, disable/enable), Progress map (one row per stage with a % input; Save sends admin.setProgress)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-users.test.js + tests/admin.test.js (pure form helpers)",
+       "code": "admin1 renames vendor3 to 'acme' -> login as acme works, vendor3 fails; reset PIN -> mustChangePin true; add 'vendor6' as vendor with a new party -> can log in; disabling the last active sysadmin -> 400; admin1 disabling admin1 -> 400; dcc calling the routes -> 403; activity rows contain no 4-digit PIN.\nprogress map form: 101 or 'x' -> message; saving updates the register's progress immediately after reload."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Parties for new vendors are created by the sys admin through settings.addParty, which the admin route may call on the sysadmin's behalf (record this ruling in executionLog)."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): user administration and Admin tab"
+      }
+     ]
+    },
+    {
+     "id": "T7.2",
+     "title": "Daily snapshots and restore",
+     "status": "pending",
+     "files": {
+      "create": [
+       "pb_hooks/lib/snapshots.js",
+       "tests/server-snapshots.test.js"
+      ],
+      "modify": [
+       "pb_hooks/edms.pb.js",
+       "pb_public/app/js/ui/admin.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "store.loadDb / persist (T3.1)"
+      ],
+      "produces": [
+       "snapshots.take(app, 'daily'|'before-restore') -> name; daily is skipped when today's file exists; prune keeps the newest 7 daily and 3 before-restore files",
+       "cronAdd('edms-snapshot', '0 23 * * *', ...) and onServe: take('daily') when today's file is missing",
+       "GET /api/edms/snapshots -> [{name, takenAt, documents, kind}]; POST /api/edms/restore {name} (sysadmin): take('before-restore'); in one transaction delete all rows of the EDMS collections and write the snapshot's db (settings + records), recompute every lastState WITHOUT status rows, raise meta.numberFloor so no number below the current floor is reused, increment version; one activity row 'restore' {name, before-restore name, counts before and after}",
+       "Admin tab: Snapshots list with Restore (confirm dialog: 'Everything entered after <date> will be lost. Users, PINs and the activity log are kept.')"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-snapshots.test.js",
+       "code": "start -> today's daily file exists; 9 daily files of older dates placed in snapshots/ -> after take/prune only 7 remain (newest).\nRF3: snapshot after TR-OUT-0002; issue TR-OUT-0003 and -0004; restore -> TR-OUT-0003/4 records gone, next forward gets TR-OUT-0005; users and their PINs unchanged (login still works with the new PIN set after the snapshot); activity row count grew by exactly 1 ('restore') plus the before-restore 'snapshot' row; every document's lastState equals its status label.\na before-restore file exists and is listed; restoring it brings the data back.\ndcc calling restore -> 403."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Run the cron callback directly in the test through a hidden superuser-only route POST /api/edms/snapshot-now (keep it; superuser only)."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): daily snapshots and restore"
+      }
+     ]
+    },
+    {
+     "id": "T7.3",
+     "title": "Activity log viewer and export",
+     "status": "pending",
+     "files": {
+      "create": [
+       "tests/server-activity.test.js"
+      ],
+      "modify": [
+       "pb_hooks/edms.pb.js",
+       "pb_public/app/js/ui/admin.js",
+       "pb_public/app/js/io/export.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [
+       "activity rows (T0.3, T3.1)"
+      ],
+      "produces": [
+       "GET /api/edms/activity?from&to&username&action&page&perPage(<=500) (sysadmin, dcc) -> {items, page, totalItems}",
+       "Admin tab (and a DCC 'Activity' section on the DCC dashboard): filters, paged table, 'Export CSV' using export.activityCsv(rows) (UTF-8 BOM, CRLF, v1 CSV rules)"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "tests/server-activity.test.js",
+       "code": "after a login, an op and a failed login: filter by action 'login_failed' returns 1 row; filter by username; paging; vendor -> 403; export.activityCsv quotes a summary containing a comma."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "the new tests FAIL, all others pass"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "Query with $app.findRecordsByFilter on activity with bound params (no string-built filters)."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all tests pass"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): activity log viewer and export"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\" passes"
+   ]
+  },
+  {
+   "id": "WP8",
+   "title": "Hardening, README, acceptance on the host PC",
+   "status": "pending",
+   "sessionBudget": "medium",
+   "dependsOn": [
+    "WP7"
+   ],
+   "executionLog": [],
+   "goal": "Ready for daily use on the host PC.",
+   "tasks": [
+    {
+     "id": "T8.1",
+     "title": "README and host setup",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "portable-edms2/README.md"
+      ]
+     },
+     "interfaces": {
+      "consumes": [],
+      "produces": []
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "code",
+       "text": "README sections: What it is (v2 vs v1); Host PC setup (get-pocketbase.ps1, start-edms.cmd, firewall: netsh advfirewall firewall add rule name=\"PortableEDMS 2\" dir=in action=allow protocol=TCP localport=8090 profile=private, autostart with Task Scheduler at startup, the PocketBase superuser for maintenance at http://<host>:8090/_/); First-time setup (sys admin: project name, rename users, vendor party names and codes, change PINs; DCC: upload the MDL once); Daily use per role with screenshots taken by a CDP tool like v1's; Files (accepted types, dcc-files layout); Progress (the map, AB-FB rule); Snapshots and restore (what is and is not rolled back); Disaster copy (copy the whole portable-edms2 folder with the server stopped, or pb_data + dcc-files + snapshots); Moving to a VPS later (possible; reopen PIN/HTTPS decisions); Troubleshooting (port in use, firewall, 'Please log in again'). Avoid backslashes: write paths with forward slashes or describe them."
+      },
+      {
+       "n": 2,
+       "kind": "commit",
+       "text": "docs(edms2): user and host guide"
+      }
+     ]
+    },
+    {
+     "id": "T8.2",
+     "title": "Final review and acceptance",
+     "status": "pending",
+     "files": {
+      "modify": [
+       "docs/superpowers/plans/2026-12-07-portable-edms2.json (executionLog, statuses)"
+      ]
+     },
+     "interfaces": {
+      "consumes": [],
+      "produces": []
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "verify",
+       "run": "EDMS_REQUIRE_SERVER=1 node --test \"portable-edms2/tests/**/*.test.js\"; EDMS_PERF=1 EDMS_REQUIRE_SERVER=1 node --test portable-edms2/tests/server-ops.test.js",
+       "expected": "all pass; perf budgets met"
+      },
+      {
+       "n": 2,
+       "kind": "review",
+       "text": "Request a whole-branch review of portable-edms2 against the spec (superpowers:requesting-code-review) and fix findings test-first."
+      },
+      {
+       "n": 3,
+       "kind": "verify",
+       "text": "Person checklist (cannot be automated; T8.2 stays 'awaiting-user' until the user reports it): on the host PC start the server; from two other LAN PCs log in as dcc1 and vendor1; vendor submits a real PDF and a real DWG; dcc forwards; client returns CM; dcc forwards; vendor opens the CM file; viewer sees the status change and progress; the next morning a daily snapshot exists; sys admin restores yesterday's snapshot and checks that logins still work."
+      },
+      {
+       "n": 4,
+       "kind": "commit",
+       "text": "docs(edms2): record acceptance status"
+      }
+     ]
+    }
+   ],
+   "exitCriteria": [
+    "all automated checks pass",
+    "T8.2 person checklist reported by the user"
+   ]
+  }
+ ],
+ "specCoverage": {
+  "2 Goals: PocketBase on one host, any browser": [
+   "T0.1",
+   "T0.3",
+   "T4.1",
+   "T8.1"
+  ],
+  "5 Roles and accounts, 13 seeded users, PIN 0000 forced change": [
+   "T0.3",
+   "T4.1",
+   "T7.1"
+  ],
+  "5 Permissions table": [
+   "T1.3",
+   "T2.1",
+   "T2.2",
+   "T4.2",
+   "T7.3"
+  ],
+  "6 Workflow: vendor submit, DCC forward, reviewer return, DCC forward comments, AB-FB": [
+   "T2.1",
+   "T2.2",
+   "T5.1",
+   "T5.2",
+   "T6.1"
+  ],
+  "6 Review agent as originator; reviewed by the client only": [
+   "T1.2",
+   "T2.1",
+   "T2.2",
+   "T5.2"
+  ],
+  "6 Concurrency and corrections": [
+   "T2.2",
+   "T3.1"
+  ],
+  "7 Setup: project name (sys admin), one MDL upload, addition requests, DCC direct add": [
+   "T2.1",
+   "T2.2",
+   "T4.3",
+   "T5.1",
+   "T6.1",
+   "T7.1"
+  ],
+  "8 Man-hours, progress stages and the approved rule, editable map": [
+   "T1.2",
+   "T2.2",
+   "T6.1",
+   "T6.2",
+   "T7.1"
+  ],
+  "9 Dashboards per role": [
+   "T5.1",
+   "T5.2",
+   "T6.1",
+   "T6.2",
+   "T7.1"
+  ],
+  "10 Addition requests": [
+   "T2.1",
+   "T2.2",
+   "T5.1",
+   "T6.1"
+  ],
+  "11 Files: checks, dcc-files layout, file route with token": [
+   "T3.3",
+   "T5.1",
+   "T5.3"
+  ],
+  "12 Activity log incl. status entries and read rules": [
+   "T0.3",
+   "T3.1",
+   "T3.2",
+   "T7.3"
+  ],
+  "13 Snapshots and restore": [
+   "T7.2"
+  ],
+  "14 Data model, read path (vendor scope), closed generic API, write routes": [
+   "T0.3",
+   "T1.1",
+   "T1.3",
+   "T3.1",
+   "T3.2"
+  ],
+  "15 Browser changes": [
+   "T4.1",
+   "T4.2",
+   "T5.1",
+   "T6.2",
+   "T7.1"
+  ],
+  "16 Folder layout, start script, server tests": [
+   "T0.1",
+   "T0.2"
+  ],
+  "4 New review result Commented (CM)": [
+   "T1.1",
+   "T1.2",
+   "T5.2"
+  ]
+ }
+}

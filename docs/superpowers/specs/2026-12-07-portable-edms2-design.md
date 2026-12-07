@@ -438,10 +438,17 @@ v1's records become collections with the same fields. Ids stay strings.
   - **A vendor** gets:
     - only their own documents and revisions;
     - every transmittal that carries one of their documents, with `items` trimmed to
-      their documents, and with no `file`, `notes` or other party's ids unless the
-      transmittal is addressed to or from them;
+      their documents. `file` and `notes` are removed unless the transmittal is addressed
+      to or from them. The controller's and reviewers' party ids are KEPT (the status
+      engine needs them to see a review as pending); other vendors' ids never appear;
+    - `settings.parties` trimmed to their own party, the controller and the reviewers;
     - comment sheets for their documents only once forwarded;
-    - their reply sheets and addition requests.
+    - their reply sheets and their own addition requests.
+
+    Deliberate gap: after a reviewer returns comments and before the DCC forwards them,
+    the vendor still sees "Under review" with the ball at that reviewer, while the DCC
+    sees "With controller". This is correct, not a bug: the result must not reach the
+    vendor before the DCC forwards it.
 
   This is needed because one TR-OUT to the reviewers carries several vendors'
   documents, and record-level rules cannot cut inside `items`. Checked on 2026-12-07
