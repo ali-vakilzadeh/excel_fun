@@ -27,13 +27,31 @@
   function trimOrNull(v) { return isBlank(v) ? null : String(v).trim(); }
   function cmpRev(a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : EDMS.util.naturalCompare(a.rev, b.rev); }
 
+  // Per-document lookup tables, built once per click or per open form so that the presets stay
+  // fast on large projects (a full scan per document took ~25 s for 10,000 documents). The
+  // index reflects db at build time: build a new one after the data changes.
+  function buildIndex(db) {
+    var revs = Object.create(null), sent = Object.create(null), crs = Object.create(null), answered = Object.create(null);
+    function push(map, k, v) { (map[k] || (map[k] = [])).push(v); }
+    db.revisions.forEach(function (r) { push(revs, r.docId, r); });
+    Object.keys(revs).forEach(function (k) { revs[k].sort(cmpRev); });
+    db.transmittals.forEach(function (t) {
+      if (t.direction !== "out") return;
+      (t.items || []).forEach(function (it) { push(sent, it.docId, { toId: t.toId, date: t.date, revId: it.revId }); });
+    });
+    db.commentSheets.forEach(function (c) { push(crs, c.docId, c); });
+    db.replySheets.forEach(function (r) { (r.answersCrsIds || []).forEach(function (id) { answered[id] = true; }); });
+    return { revs: revs, sent: sent, crs: crs, answered: answered };
+  }
+
   // Revisions of a document received on or before asOf, oldest first (the status engine's order).
-  function revisionsOf(db, docId, asOf) {
+  function revisionsOf(db, docId, asOf, ix) {
     var last = asOf || LAST_DAY;
+    if (ix) return (ix.revs[docId] || []).filter(function (r) { return r.date && r.date <= last; });
     return db.revisions.filter(function (r) { return r.docId === docId && r.date && r.date <= last; }).sort(cmpRev);
   }
-  function latestRevId(db, docId, asOf) {
-    var revs = revisionsOf(db, docId, asOf);
+  function latestRevId(db, docId, asOf, ix) {
+    var revs = revisionsOf(db, docId, asOf, ix);
     return revs.length ? revs[revs.length - 1].id : null;
   }
 
@@ -44,28 +62,33 @@
 
   // The revision still waiting with reviewer X: the latest revision (in revision order) sent to
   // X that X has not answered for that or a later revision. Same rule as the status engine.
-  function pendingRevId(db, docId, x, asOf) {
+  function pendingRevId(db, docId, x, asOf, ix) {
     var last = asOf || LAST_DAY;
-    var revs = revisionsOf(db, docId, last), order = Object.create(null);
+    var revs = revisionsOf(db, docId, last, ix), order = Object.create(null);
     revs.forEach(function (r, i) { order[r.id] = i; });
     var partyId = db.settings.reviewers[x] && db.settings.reviewers[x].partyId;
     var maxSent = -1, maxAnswered = -1;
-    db.transmittals.forEach(function (t) {
-      if (t.direction !== "out" || t.toId !== partyId || !(t.date <= last)) return;
-      (t.items || []).forEach(function (it) {
-        if (it.docId === docId && order[it.revId] !== undefined && order[it.revId] > maxSent) maxSent = order[it.revId];
+    function seeSent(toId, date, revId) {
+      if (toId !== partyId || !(date <= last)) return;
+      if (order[revId] !== undefined && order[revId] > maxSent) maxSent = order[revId];
+    }
+    if (ix) (ix.sent[docId] || []).forEach(function (s) { seeSent(s.toId, s.date, s.revId); });
+    else {
+      db.transmittals.forEach(function (t) {
+        if (t.direction !== "out") return;
+        (t.items || []).forEach(function (it) { if (it.docId === docId) seeSent(t.toId, t.date, it.revId); });
       });
-    });
-    db.commentSheets.forEach(function (c) {
+    }
+    (ix ? ix.crs[docId] || [] : db.commentSheets).forEach(function (c) {
       if (c.docId === docId && c.reviewer === x && c.date <= last && order[c.revId] !== undefined && order[c.revId] > maxAnswered) maxAnswered = order[c.revId];
     });
     return maxSent > maxAnswered ? revs[maxSent].id : null;
   }
 
   function pendingWith(db, x, asOf) {
-    var out = [];
+    var out = [], ix = buildIndex(db);
     db.documents.forEach(function (d) {
-      var revId = pendingRevId(db, d.id, x, asOf);
+      var revId = pendingRevId(db, d.id, x, asOf, ix);
       if (revId) out.push({ docId: d.id, revId: revId });
     });
     return out;
@@ -85,12 +108,12 @@
   }
 
   // Comment sheets of a document that need a reply: a non-approving result no reply answers yet.
-  function openCrs(db, docId) {
+  function openCrs(db, docId, ix) {
     var approves = Object.create(null);
     db.settings.lists.reviewResult.forEach(function (r) { approves[r.code] = r.approves === true; });
-    var answered = Object.create(null);
-    db.replySheets.forEach(function (r) { (r.answersCrsIds || []).forEach(function (id) { answered[id] = true; }); });
-    return db.commentSheets.filter(function (c) { return c.docId === docId && !approves[c.result] && !answered[c.id]; })
+    var answered = ix ? ix.answered : Object.create(null);
+    if (!ix) db.replySheets.forEach(function (r) { (r.answersCrsIds || []).forEach(function (id) { answered[id] = true; }); });
+    return (ix ? ix.crs[docId] || [] : db.commentSheets).filter(function (c) { return c.docId === docId && !approves[c.result] && !answered[c.id]; })
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
@@ -302,6 +325,9 @@
     var f = { date: EDMS.util.today(), number: "", partyId: "", purpose: "", file: "", notes: "", items: [],
       reviewers: enabledReviewers(db), numbers: {}, numbersEdited: {}, reviewer: enabledReviewers(db)[0] };
     var itemsTouched = false;
+    // One index for the whole form: the db does not change while the form is open (Save closes it).
+    var ix = null;
+    function index() { return ix || (ix = buildIndex(db)); }
     var errBox = h("div", { class: "form-error", role: "alert", hidden: true });
     var itemsBox = h("div", { class: "items-box" });
     var numberInputs = {};
@@ -327,26 +353,26 @@
     }
 
     function revOptions(docId, current) {
-      return revisionsOf(db, docId, f.date).slice().reverse().map(function (r) {
+      return revisionsOf(db, docId, f.date, index()).slice().reverse().map(function (r) {
         return h("option", { value: r.id, selected: r.id === current }, "Rev " + r.rev + (r.purpose ? " " + r.purpose : "") + " (" + r.date + ")");
       });
     }
 
     function defaultRevId(docId) {
-      if (kind === "fromReviewer") return pendingRevId(db, docId, f.reviewer, f.date) || latestRevId(db, docId, f.date);
-      return latestRevId(db, docId, f.date);
+      if (kind === "fromReviewer") return pendingRevId(db, docId, f.reviewer, f.date, index()) || latestRevId(db, docId, f.date, index());
+      return latestRevId(db, docId, f.date, index());
     }
 
     function newItem(docId, revId) {
       var d = EDMS.model.get(db, "documents", docId);
       var it = { docId: docId, docNo: d.docNo, title: d.title || "" };
       if (kind === "fromOriginator") {
-        var revs = revisionsOf(db, docId);
+        var revs = revisionsOf(db, docId, null, index());
         var last = revs.length ? revs[revs.length - 1] : null;
         it.rev = suggestNextRev(last ? last.rev : null);
         it.purpose = f.purpose || (last ? last.purpose : "") || "";
         it.file = "";
-        it.open = openCrs(db, docId);
+        it.open = openCrs(db, docId, index());
         it.reply = it.open.length > 0;
         it.answersCrsIds = it.open.map(function (c) { return c.id; });
         it.replyNumber = "";
@@ -406,7 +432,7 @@
         paintReply();
         cells.push(replyCell);
       } else {
-        var revs = revisionsOf(db, it.docId, f.date);
+        var revs = revisionsOf(db, it.docId, f.date, index());
         cells.push(h("td", null, revs.length ? h("select", { class: "select", "aria-label": "Revision of " + it.docNo,
           onchange: function (e) { it.revId = e.target.value; it.revTouched = true; } }, revOptions(it.docId, it.revId))
           : h("span", { class: "late" }, "no revision")));
@@ -529,6 +555,7 @@
         args = buildArgs(db, kind, f);
         result = EDMS.app.commit(function (db2) { return EDMS.actions[ACTION[kind]](db2, args); });
       } catch (e) {
+        ix = null;   // a refused action changes nothing, but never trust an index across a commit
         showError(friendly(e));
         return;
       }
@@ -547,7 +574,7 @@
 
   ui.transmittals = {
     ACTION: ACTION, TITLE: TITLE,
-    listRows: listRows, buildArgs: buildArgs, revisionsOf: revisionsOf, latestRevId: latestRevId,
+    listRows: listRows, buildArgs: buildArgs, buildIndex: buildIndex, revisionsOf: revisionsOf, latestRevId: latestRevId,
     pendingRevId: pendingRevId, pendingWith: pendingWith, withController: withController,
     revisePreset: revisePreset, openCrs: openCrs, suggestNextRev: suggestNextRev, reviewerOfParty: reviewerOfParty,
     render: render, openForm: openForm, openDetail: openDetail

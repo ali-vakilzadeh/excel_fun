@@ -130,3 +130,66 @@ test("transmittals: buildArgs asks for the originator and a valid date in people
   assert.equal(msg("fromReviewer", { date: "", reviewer: "A", items: [{ docId: t.d1.id, revId: "x", result: "AP" }] }), "BAD_DATE: Enter a valid date");
   assert.equal(msg("toReviewers", { date: "2026-02-30", reviewers: ["A"], items: [{ docId: t.d1.id, revId: "x" }] }), "BAD_DATE: Enter a valid date");
 });
+
+// ---- WP6 hardening: presets on large projects --------------------------------------------
+function sample() {
+  const fs = require("node:fs"), path = require("node:path");
+  const E = load(FILES);
+  const text = fs.readFileSync(path.join(__dirname, "fixtures", "sample-data.js"), "utf8");
+  const db = E.model.migrate(JSON.parse(text.replace(/^\s*window\.EDMS_DATA\s*=\s*/, "").replace(/;\s*$/, "")));
+  return { E, T: E.ui.transmittals, db };
+}
+
+test("transmittals: an index gives the same revisions, pending revisions and open sheets as a full scan", () => {
+  const { T, db } = sample();
+  const ix = T.buildIndex(db);
+  let pending = 0;
+  for (const asOf of ["2026-08-15", "2026-10-01", undefined]) {
+    for (const d of db.documents) {
+      assert.deepStrictEqual(plain(T.revisionsOf(db, d.id, asOf, ix)), plain(T.revisionsOf(db, d.id, asOf)));
+      assert.equal(T.latestRevId(db, d.id, asOf, ix), T.latestRevId(db, d.id, asOf));
+      for (const x of ["A", "B"]) {
+        const p = T.pendingRevId(db, d.id, x, asOf, ix);
+        assert.equal(p, T.pendingRevId(db, d.id, x, asOf));
+        if (p) pending++;
+      }
+    }
+  }
+  assert.ok(pending > 20, "the sample has documents pending with reviewers (" + pending + ")");
+  for (const d of db.documents) assert.deepStrictEqual(plain(T.openCrs(db, d.id, ix)), plain(T.openCrs(db, d.id)));
+  for (const x of ["A", "B"]) {
+    const slow = [];
+    db.documents.forEach((d) => { const r = T.pendingRevId(db, d.id, x, "2026-10-01"); if (r) slow.push({ docId: d.id, revId: r }); });
+    assert.deepStrictEqual(plain(T.pendingWith(db, x, "2026-10-01")), slow);
+  }
+});
+
+test("performance: 'Add all pending with this reviewer' on 10,000 docs x 5 revisions (< 1 s with EDMS_PERF_STRICT=1)", (t) => {
+  const E = load(FILES), T = E.ui.transmittals;
+  const db = E.model.createEmptyDb("P");
+  const day = (n) => new Date(Date.UTC(2026, 0, 1) + n * 86400000).toISOString().slice(0, 10);
+  let tr = 0, crs = 0;
+  for (let i = 0; i < 10000; i++) {
+    const docId = "doc_" + i;
+    db.documents.push({ id: docId, docNo: "D-" + i, title: "", originatorId: null, docClass: null, targetFinal: "AFC", custom: {}, createdAt: day(0) });
+    for (let r = 0; r < 5; r++) db.revisions.push({ id: docId + "_r" + r, docId, rev: String(r), purpose: "IFR", date: day(r * 20 + (i % 7)), trInId: null, file: null });
+  }
+  for (let r = 0; r < 5; r++) {
+    for (let start = 0; start < 10000; start += 50) {
+      for (const x of ["A", "B"]) {
+        const items = [];
+        for (let i = start; i < start + 50; i++) items.push({ docId: "doc_" + i, revId: "doc_" + i + "_r" + r });
+        db.transmittals.push({ id: "tr_" + (++tr), number: "TR-OUT-" + tr, direction: "out", date: day(r * 20 + 8), fromId: "p_CTRL", toId: "p_" + x, purpose: "", items, file: null, notes: "" });
+        for (let i = start; i < start + 50; i += 2) db.commentSheets.push({ id: "crs_" + (++crs), number: "CRS-" + crs, docId: "doc_" + i, revId: "doc_" + i + "_r" + r, reviewer: x, result: "AN", date: day(r * 20 + 15), trId: null, file: null });
+      }
+    }
+  }
+  // CPU time, like the status.all test: 1 s strict, a 3 s ceiling in the shared full suite.
+  const budget = process.env.EDMS_PERF_STRICT ? 1000 : 3000;
+  const c0 = process.cpuUsage();
+  const list = T.pendingWith(db, "A", day(90));
+  const c = process.cpuUsage(c0), ms = Math.round((c.user + c.system) / 1000);
+  t.diagnostic("pendingWith CPU " + ms + " ms");
+  assert.equal(list.length, 10000, "rev 4 went out on day 88; its sheets come on day 95");
+  assert.ok(ms < budget, "took " + ms + " ms of CPU (budget " + budget + " ms)");
+});
