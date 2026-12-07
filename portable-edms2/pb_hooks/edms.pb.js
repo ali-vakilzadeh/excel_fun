@@ -92,3 +92,29 @@ routerAdd("GET", "/api/edms/version", (e) => {
     return auth.send(e, err);
   }
 });
+
+// The caller's db: everything, or a vendor's own part (spec 14).
+routerAdd("GET", "/api/edms/db", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const user = auth.currentUser(e);
+    const text = require(`${__hooks}/lib/store.js`).readDbText(e.app, user);
+    e.response.header().set("Content-Type", "application/json");
+    return e.string(200, text);
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+// "Last status changes": ?limit=50 (at most 200), newest first. Vendors read none (spec 12).
+routerAdd("GET", "/api/edms/status-changes", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const user = auth.currentUser(e);
+    if (user.role === "vendor") throw auth.fail(403, "FORBIDDEN", "You are not allowed to do this");
+    const limit = (e.requestInfo().query || {})["limit"];
+    return e.json(200, { rows: require(`${__hooks}/lib/activity.js`).recentStatus(e.app, limit) });
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});

@@ -206,7 +206,7 @@ describe("server ops route: perf on 10,000 documents", { skip: process.env.EDMS_
   before(async () => { if (hasExe()) s = await startServer(); });
   after(async () => { if (s) await s.stop(); });
 
-  serverTest("forwardToReviewers < 5 s; settings.setReviewerEnabled < 15 s", async (t) => {
+  serverTest("forwardToReviewers < 5 s; settings.setReviewerEnabled < 15 s; GET /api/edms/db for the DCC < 3 s", async (t) => {
     const { build } = require("./fixtures/make-big");
     const d = new Date();
     const today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -238,6 +238,18 @@ describe("server ops route: perf on 10,000 documents", { skip: process.env.EDMS_
     };
     assert.equal(await total("activity", "action='status' && docNo~'BIG-' && details.to='Revise – CM'"), 10000);
     assert.equal(await total("documents", "lastState='Revise – CM'"), 10000);
+    // The DCC's read of the whole project (T3.2) < 3 s, and a vendor's scoped read.
+    for (const [who, token] of [["dcc1", dcc], ["vendor1", await s.login("vendor1", "0000")]]) {
+      const t0 = Date.now();
+      const r = await s.api("GET", "/api/edms/db", undefined, token);
+      const ms = Date.now() - t0;
+      assert.equal(r.status, 200);
+      t.diagnostic("GET /api/edms/db " + who + ": " + ms + " ms, " + r.body.db.documents.length + " documents, " + JSON.stringify(r.body).length + " chars");
+      if (who === "dcc1") {
+        assert.equal(r.body.db.documents.length, 10001);
+        assert.ok(ms < 3000, "GET /api/edms/db took " + ms + " ms");
+      }
+    }
     const one = await rows(s, "activity", "action='status' && docNo='BIG-09999'");
     assert.deepStrictEqual(one.map((r) => [r.summary, r.username, r.role, r.coll, r.key, r.id.length]),
       [["BIG-09999: Under review → Revise – CM", "dcc1", "dcc", "documents", "doc_big009998", 15]]);

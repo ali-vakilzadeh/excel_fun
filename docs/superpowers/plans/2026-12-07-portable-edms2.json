@@ -812,7 +812,12 @@
     "T3.1 Ruling: tests/helpers/server.js restart(between) runs between(pbDataDir) while the server is stopped; make-big writes data.db with node:sqlite there — no superuser API round trips for 110,000 rows — cost if wrong: the fixture must follow schema changes of the collections.",
     "T3.1 Ruling: make-big groups revisions into transmittals of 160 items, giving 1,040 TRs, not exactly 1,000 — the plan's figure is a size, not a count — cost if wrong: none.",
     "T3.1 Ruling: the 'GET /api/edms/db for dcc < 3 s' perf check moves to T3.2, where the route is built — cost if wrong: none.",
-    "T3.1 note: activity rows written within the same second sort randomly by id; tests sort by 'at,@rowid', and T3.2's status-changes route must order by at DESC, rowid DESC."
+    "T3.1 note: activity rows written within the same second sort randomly by id; tests sort by 'at,@rowid', and T3.2's status-changes route must order by at DESC, rowid DESC.",
+    "T3.2 done: GET /api/edms/db -> {db, version, today, user} (vendor: scope.forUser of the loaded db; every other role: the whole store as JSON text built by SQLite in one statement); GET /api/edms/status-changes?limit=50 -> {rows}, newest first, 403 for vendors. tests/server-read.test.js 5/5 (the T1.3 scope fixture built through ops, RF1 over HTTP, payload = store migrated in rowid order, status-changes order/roles/limits); mutations caught: unscoped vendor payload, status rows without the rowid tie-break, records out of rowid order. Suite 242/242 with EDMS_REQUIRE_SERVER=1.",
+    "T3.2 perf (EDMS_PERF=1, 10,000 documents): GET /api/edms/db for the DCC first took 7.2 s (27 MB parsed, copied and converted in the JS VM) against the 3 s budget; with the SQL-built text 0.97 s. vendor1 (2,001 documents, 3.3 MB): 1.7 s. Same run: addDocument 1.2 s, v1.receiveFromOriginator 1.2 s, forwardToReviewers 1.3 s, setReviewerEnabled 3.8 s.",
+    "T3.2 Ruling: for every role but vendors, /api/edms/db sends the records as stored, without running model.migrate on them, whenever meta.schemaVersion is the app's SCHEMA_VERSION (otherwise the slow path migrates) — the 3 s budget; every write path stores records from a migrated db, and a test checks the payload equals the store migrated in node — cost if wrong: a write path that stores an unmigrated record (a future restore) shows it unmigrated to non-vendors; the restore WP must write migrated records.",
+    "T3.2 Ruling: the vendor read loads outside a transaction (as the plan says) in separate statements; the version is read before and after the load and a mismatch reloads, at most 3 times — readers never block writers and still get one consistent state — cost if wrong: under a burst of more than 3 commits during one load, a vendor may get a state mixing two versions until the next refresh. Not covered by a test (needs a commit timed inside the load).",
+    "T3.2 Ruling: status-changes answers {rows: [{id, at, username, role, docNo, key, summary, details}]}; limit 1..200, anything else (missing, 0, text) gives 50, over 200 gives 200; roles sysadmin, dcc, agent, client and viewer — spec 12 — cost if wrong: a field rename in the viewer dashboard (WP5)."
    ],
    "goal": "The server is the only writer: ops run in one transaction, persist from the journal, log activity and status changes; vendors read only their scope; uploads are checked and copied.",
    "tasks": [
@@ -884,7 +889,7 @@
     {
      "id": "T3.2",
      "title": "Scoped read route and status-changes route",
-     "status": "in_progress",
+     "status": "done",
      "files": {
       "create": [
        "tests/server-read.test.js"
@@ -937,7 +942,7 @@
     {
      "id": "T3.3",
      "title": "Uploads: checks, dcc-files, multipart ops, file route",
-     "status": "pending",
+     "status": "in_progress",
      "files": {
       "create": [
        "pb_hooks/lib/files.js",

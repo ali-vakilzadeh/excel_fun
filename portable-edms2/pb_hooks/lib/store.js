@@ -149,4 +149,36 @@ function persist(app, db, settingsBefore, user, ctx) {
   return { version: meta.version };
 }
 
-module.exports = { COLLS: COLLS, loadDb: loadDb, persist: persist, version: version, metaOf: metaOf, findByKey: findByKey };
+// The whole db with version, today and user, as JSON text built by SQLite in one statement:
+// one consistent state, and no record is parsed in the JS VM (27 MB for 10,000 documents took
+// 7 s the slow way). Records are sent as stored: every write path stores migrated records.
+function wholeDbText(app, user) {
+  const EDMS = core();
+  const coll = (c) => "'" + c + "', json((SELECT json_group_array(json(data)) FROM (SELECT data FROM " + c +
+    " WHERE json_type(data) = 'object' ORDER BY rowid)))";
+  const m = new DynamicModel({ j: "" });
+  app.db().newQuery("SELECT json_object('db', json_object('schemaVersion', {:sv}, 'settings', json(s.data), " +
+    COLLS.map(coll).join(", ") + "), 'version', coalesce(json_extract(m.data, '$.version'), 0), " +
+    "'today', {:today}, 'user', json({:user})) AS j FROM edms_meta AS m, edms_meta AS s WHERE m.[[key]] = 'meta' AND s.[[key]] = 'settings'")
+    .bind({ sv: EDMS.model.SCHEMA_VERSION, today: activity().today(), user: JSON.stringify(user) }).one(m);
+  return m.j;
+}
+
+// The caller's v1-shaped db (spec 14) as JSON text: {db, version, today, user}. Read outside a
+// transaction so readers never wait for a writer. A vendor's part is cut from the loaded db;
+// the loads are separate statements, so when the version moved during the load (an op
+// committed in between), read again, at most 3 times, to hand out one consistent state.
+function readDbText(app, user) {
+  const EDMS = core();
+  if (EDMS.roles.readsAll(user) && metaOf(app).schemaVersion === EDMS.model.SCHEMA_VERSION) return wholeDbText(app, user);
+  let db = null, v = version(app);
+  for (let i = 0; i < 3; i++) {
+    db = loadDb(app);
+    const after = version(app);
+    if (after === v) break;
+    v = after;
+  }
+  return JSON.stringify({ db: EDMS.scope.forUser(db, user), version: v, today: activity().today(), user: user });
+}
+
+module.exports = { COLLS: COLLS, loadDb: loadDb, readDbText: readDbText, persist: persist, version: version, metaOf: metaOf, findByKey: findByKey };

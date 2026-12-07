@@ -46,4 +46,19 @@ function logMany(app, rows) {
   }
 }
 
-module.exports = { log: log, logMany: logMany, now: now, today: today };
+// The latest status rows, newest first (rows of one second in the order they were written).
+// limit: 1..200, anything else 50.
+function recentStatus(app, limit) {
+  const n = Math.floor(Number(limit));
+  const take = n >= 1 ? Math.min(n, 200) : 50;
+  const m = new DynamicModel({ j: "" });
+  app.db().newQuery("SELECT json_group_array(json_object('r', r, 'id', id, 'at', at, 'username', username, 'role', role, " +
+    "'docNo', docNo, 'key', [[key]], 'summary', summary, 'details', json(CASE WHEN details IS NULL OR details = '' THEN 'null' ELSE details END))) AS j " +
+    "FROM (SELECT rowid AS r, * FROM activity WHERE action = 'status' ORDER BY at DESC, rowid DESC LIMIT {:n})").bind({ n: take }).one(m);
+  const rows = JSON.parse(m.j || "[]");
+  rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.r - a.r));
+  rows.forEach((row) => { delete row.r; });
+  return rows;
+}
+
+module.exports = { log: log, logMany: logMany, recentStatus: recentStatus, now: now, today: today };
