@@ -1243,13 +1243,29 @@
    "dependsOn": [
     "WP4"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-07 started on user instruction 'start WP5' (native, on main). Advisor consulted before code: test on the scoped (vendor) db, ball in my court = ball Originator, always filter by the user's party, default reply answers = forwarded sheets only, reuse transmittals.suggestNextRev, the landing tab is a role ruling, keep the compose form open on a refusal, the tab's refresh = render.",
+    "Pre-flight: WP3 ops -> T5.1 compose/additions: submit {items[{docId, rev, purpose, files[{upload}], reply?{answersCrsIds, file?}}], file, notes} via app.send (multipart, refs f1..), requestAddition {fields, reason} via app.op; WP4 shell -> T5.1: registerTab replaces a tab with the same id, so dashboard.js replaces the placeholder; WP2 status -> dashboard: ball / sinceDate / daysWaiting as of today. No conflicts.",
+    "T5.1 done: ui/dashboard.js (pure builders ballRows / crsRows / submissionRows / additionRows, vendor sections 'Ball in my court', 'Comment sheets for me' with a New flag, 'My submissions', 'My addition requests'; Compose transmittal and Request addition buttons), ui/compose.js (submittable, defaultAnswers, buildSubmitArgs, openSubmit -> app.send('submit')), ui/additions.js (validate, buildArgs, openRequest -> app.op('requestAddition')), shell default tab per role (tab.home), index.html script tags, CSS. Tests: tests/dashboard.test.js (6), tests/compose.test.js (6); suite 298/298 with EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1, 0 skipped.",
+    "T5.1 Ruling: 'Ball in my court' = the user's own documents whose ball is with the Originator (not issued, Revise, awaiting the originator), not only the not-issued ones — spec 6/9 define the court by the ball — cost if wrong: a filter change in ballRows.",
+    "T5.1 Ruling: the landing tab is My dashboard for roles that have dashboard sections (vendor now, agent and client from T5.2); DCC, viewer and sysadmin land on Register until WP6 gives them sections — supersedes the T4.2 landing ruling — cost if wrong: one line in the tab's home().",
+    "T5.1 Ruling: a comment sheet is 'New' when its forwarding transmittal is dated on or after the date of the user's previous login (both host-local dates); with no previous login every sheet is new — the day is the unit the register shows — cost if wrong: sheets forwarded earlier on the day of the last login still show as new.",
+    "T5.1 Ruling: uploads are numbered f1.. per document (its files, then its reply sheet file), the cover file last — a stable order the tests can check — cost if wrong: none (refs are names only).",
+    "T5.1 Ruling: the reply sheet file is optional (spec 6: a reply 'can carry its own file'); a ticked reply without a file is sent with file null — cost if wrong: replies without a document reach the DCC.",
+    "T5.1 Ruling: the compose picker offers the user's own documents whose ball is with the Originator, or that are closed with no re-issue under way, as the user's own view shows them; a vendor therefore cannot submit a document whose comments came back but are not yet forwarded (the deliberate scope gap) — cost if wrong: the vendor waits for the DCC to forward.",
+    "T5.1 Ruling: the dashboard computes status as of today, not the register's as-of date — a work list is about now — cost if wrong: a user who set an as-of date sees two different 'days waiting'.",
+    "T5.1 Ruling: tests/dashboard.test.js and tests/compose.test.js build their own fixtures instead of extracting the scope fixture — the cases they need (days in court, forwarded vs unforwarded sheets) differ — cost if wrong: some fixture duplication.",
+    "T5.1 Ruling: the addition toast says 'Addition request sent for <docNo>.' without the AR number — the local number can differ from the server's — cost if wrong: the user looks the number up in My addition requests.",
+    "T5.1 Ruling: the compose form closes only when the server accepts; a refusal shows its message in the form, which keeps its rows and files; after a forced new login it says nothing was sent and asks to press Send again; after success it reloads if data went stale — cost if wrong: none.",
+    "T5.1 Ruling: the addition form also requires a title and numeric man-hours (0 or more) before sending, and drops blank custom values — the server would store junk otherwise — cost if wrong: a stricter form than the spec lists.",
+    "T5.1 Ruling: shell.js keeps its placeholder dashboard tab; dashboard.js replaces it by id — the shell works without dashboard.js — cost if wrong: none."
+   ],
    "goal": "Vendors submit and follow their documents; the review agent and the client return comment sheets; the agent submits its own documents.",
    "tasks": [
     {
      "id": "T5.1",
      "title": "Dashboard tab, vendor dashboard, compose transmittal, addition request form",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/ui/dashboard.js",

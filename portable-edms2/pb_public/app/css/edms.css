@@ -241,3 +241,17 @@ table.reg.form-table td { vertical-align: middle; max-width: none; }
 .hdr .who { font-size: 13px; opacity: .9; white-space: nowrap; }
 .hdr .btn-stale { background: var(--signal); color: var(--ink); border-color: var(--signal); font-weight: 600; }
 .file-link { word-break: break-all; }
+
+/* ---- my dashboard ---- */
+.dash-head { justify-content: space-between; }
+.dash-title { font-family: var(--display); font-size: 18px; font-weight: 600; margin: 0; color: var(--steel); }
+.dash-sec h2 .dash-n { color: var(--ink-soft); font-weight: 400; }
+.dash-wrap { overflow: auto; max-height: 360px; border: 1px solid var(--rule); }
+.dash-empty { padding: 4px 0; }
+.new-flag { display: inline-block; padding: 0 5px; border-radius: 2px; background: var(--signal); color: var(--ink); font-size: 11px; font-weight: 700; }
+tr.is-new td { font-weight: 600; }
+.ar-state { text-transform: capitalize; }
+.ar-rejected { color: var(--late); }
+.ar-approved { color: var(--closed); }
+.file-list { margin: 0 0 4px; padding: 0; list-style: none; }
+.compose-items td { min-width: 6em; }

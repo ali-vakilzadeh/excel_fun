@@ -10,7 +10,7 @@
     sysadmin: "Sys admin", dcc: "Document controller", vendor: "Vendor",
     agent: "Review agent", client: "Client", viewer: "Viewer"
   };
-  var DEFAULT_TAB = "register";
+  var FALLBACK_TAB = "register";
   var ORDER = ["dashboard", "register", "transmittals", "sheets", "import", "settings", "admin"];
 
   var tabs = [];
@@ -44,10 +44,17 @@
     var s = st();
     return tabs.filter(function (t) { return tabVisible(t, s); }).sort(function (a, b) { return rank(a) - rank(b); });
   }
+  // The landing tab: the first visible tab whose home(state) says yes (the dashboard, for the
+  // roles it has sections for), else the register.
+  function defaultTab() {
+    var s = st();
+    var home = visibleTabs().filter(function (t) { try { return !!(t.home && t.home(s)); } catch (e) { return false; } })[0];
+    return home ? home.id : FALLBACK_TAB;
+  }
   function findTab(id) {
-    var list = visibleTabs();
+    var list = visibleTabs(), dflt = defaultTab();
     return list.filter(function (t) { return t.id === id; })[0] ||
-      list.filter(function (t) { return t.id === DEFAULT_TAB; })[0] || list[0] || null;
+      list.filter(function (t) { return t.id === dflt; })[0] || list[0] || null;
   }
 
   // ---- header -----------------------------------------------------------------------
@@ -120,7 +127,7 @@
     refreshTimer = null;
     renderHeader();   // the project name may have changed
     if (!current || !st().db) return;
-    if (!tabVisible(current, st())) { showTab(DEFAULT_TAB); return; }
+    if (!tabVisible(current, st())) { showTab(defaultTab()); return; }
     renderTabs();     // a tab may have come or gone (Import goes after the MDL import)
     if (current.refresh) current.refresh($("view"));
     else showTab(current.id);
@@ -144,7 +151,7 @@
   }
 
   function start(params) {
-    return showTab((params && params.get("tab")) || DEFAULT_TAB).then(function () {
+    return showTab((params && params.get("tab")) || defaultTab()).then(function () {
       var docNo = params && params.get("doc");
       if (docNo && ui.docPanel) ui.docPanel.openByNo(docNo);
     });
@@ -171,7 +178,7 @@
     });
   };
 
-  // The dashboard is filled in by WP5-6; until then it points at the register.
+  // Placeholder until ui/dashboard.js registers the real tab (same id).
   ui.registerTab({ id: "dashboard", label: "Dashboard", render: function (view) {
     var h = ui.h;
     view.appendChild(h("section", { class: "message" }, h("h1", null, "Dashboard"),
@@ -183,6 +190,8 @@
     mount: mount, start: start, showTab: showTab, refresh: scheduleRefresh,
     showMessage: showMessage, errorBanner: ui.errorBanner,
     visibleTabs: function () { return visibleTabs().map(function (t) { return t.id; }); },
+    defaultTab: defaultTab,
+    tabLabel: function (id) { var t = tabs.filter(function (x) { return x.id === id; })[0]; return t ? t.label : null; },
     currentTab: function () { return current ? current.id : null; }
   };
 })(typeof window !== "undefined" ? window : globalThis);
