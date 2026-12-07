@@ -205,7 +205,8 @@
       body: h("div", { class: "error-body" }, list.length > 1
         ? h("ul", null, list.map(function (l) { return h("li", null, l); }), more > 0 ? h("li", null, "… and " + more + " more") : null)
         : h("p", null, list[0] || "")),
-      actions: [{ label: "OK", primary: true }]
+      actions: [{ label: "OK", primary: true }],
+      message: true
     });
   };
 

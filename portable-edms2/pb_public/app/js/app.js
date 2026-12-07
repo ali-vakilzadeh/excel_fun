@@ -1,41 +1,39 @@
-// App controller and boot.
-// - EDMS.config: the storage mode knob (set here and nowhere else).
-// - EDMS.app: state, commit(), autosave, edit mode (name, connect, lock, load), save with
-//   conflict handling, reload, "Download my version", Done editing.
+// App controller and boot for PortableEDMS 2 (server mode).
+// - EDMS.app: the session (login, forced PIN change, who am I), the db as the server last sent it,
+//   op() = apply locally at once, then send; the server's db replaces the local one when it
+//   answers. send() = ops with files (no local apply). Polls the version every 20 s.
+// - One reload gate (refresh): when a form is open the db is not replaced under it; the shell
+//   shows 'New changes - Reload' instead (state.stale).
 // The controller is DOM-free; it talks to the page only through EDMS.ui (or the ui given to
-// init) at call time. boot() is the only DOM code, and it runs only in a browser.
+// init) and to the server only through EDMS.http (or the http given to init). start() is the
+// only DOM code, and it runs only in a browser.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
 
-  // Decided by the shared-folder feasibility test: 'fs-access-primary' | 'download-fallback-primary'.
-  EDMS.config = { storageMode: "fs-access-primary" };
+  var POLL_MS = 20000;
+  var VIEWS_KEY = "edms2.views.";
 
-  var AUTOSAVE_MS = 3000;
-  var USER_KEY = "edms.user";
-  var DEFAULT_DATA = "data/data.js";
-  var BACKSLASH = String.fromCharCode(92);
-
-  function fail(code, message) { var e = new Error(message); e.code = code; return e; }
+  function fail(code, message, status) { var e = new Error(message); e.code = code; if (status) e.status = status; return e; }
   function noop() {}
 
   var deps = {};
   var state = {
-    db: null, info: null, adapter: null, mode: "read", dirty: false,
-    asOf: EDMS.util ? EDMS.util.today() : "", userName: "",
-    status: { kind: "clean", at: null, message: "" },
-    conflict: null, params: null, dataUrl: DEFAULT_DATA
+    user: null, db: null, version: 0, today: "", asOf: "", mode: "read",
+    status: { kind: "clean", message: "" }, stale: false
   };
-  var gen = 0, timer = null, inFlight = null, again = false, offChanged = null;
+  var timer = null, busy = false, disabled = false, pendingLogin = null, sessionGen = 0;
 
+  function http() { return deps.http || EDMS.http; }
   function ui() { return deps.ui || EDMS.ui || {}; }
   function uiCall(name) {
     var u = ui(), args = Array.prototype.slice.call(arguments, 1);
     return typeof u[name] === "function" ? u[name].apply(u, args) : undefined;
   }
+  function formOpen() { return !!uiCall("isFormOpen"); }
   function emit(ev, payload) { if (EDMS.bus) EDMS.bus.emit(ev, payload); }
-  function setStatus(kind, extra) {
-    state.status = { kind: kind, at: (extra && extra.at) || null, message: (extra && extra.message) || "", download: !!(extra && extra.download) };
+  function setStatus(kind, message) {
+    state.status = { kind: kind, message: message || "" };
     emit("app:state", state.status);
   }
   function setMode(mode) {
@@ -50,286 +48,246 @@
     var mem = {};
     return {
       get: function (k) { try { if (ls) return ls.getItem(k); } catch (e) { /* blocked */ } return k in mem ? mem[k] : null; },
-      set: function (k, v) { try { if (ls) { ls.setItem(k, v); return; } } catch (e) { /* blocked */ } mem[k] = String(v); }
+      set: function (k, v) { try { if (ls) { ls.setItem(k, v); return; } } catch (e) { /* blocked */ } mem[k] = String(v); },
+      remove: function (k) { try { if (ls) { ls.removeItem(k); return; } } catch (e) { /* blocked */ } delete mem[k]; }
     };
   }
 
-  function clearTimer() { if (timer) { deps.clearTimer(timer); timer = null; } }
-  function autosaveOn() {
-    return state.mode === "edit" && !state.conflict && !!state.adapter && state.adapter.kind !== "download";
-  }
-  function scheduleAutosave() {
-    clearTimer();
-    if (!autosaveOn()) return;
-    timer = deps.setTimer(function () { timer = null; save(); }, AUTOSAVE_MS);
-  }
-
-  // Any 'db:changed' while editing (single changes and batches alike) marks the session dirty.
-  function onChanged() {
-    if (state.mode !== "edit") return;
-    gen++;
-    state.dirty = true;
-    if (inFlight) { again = true; emit("app:state", state.status); return; }
-    if (!state.conflict && state.status.kind !== "dirty") setStatus("dirty");
-    scheduleAutosave();
-  }
-
-  function init(opts) {
-    opts = opts || {};
+  function init(d) {
+    d = d || {};
+    clearPoll();
     deps = {
-      ui: opts.ui || null,
-      store: opts.store || defaultStore(),
-      setTimer: opts.setTimer || function (fn, ms) { return setTimeout(fn, ms); },
-      clearTimer: opts.clearTimer || function (t) { clearTimeout(t); },
-      download: opts.download || null,
-      now: opts.now || null
+      http: d.http || null,
+      ui: d.ui || null,
+      store: d.store || defaultStore(),
+      setTimer: d.setTimer || function (fn, ms) { return setTimeout(fn, ms); },
+      clearTimer: d.clearTimer || function (t) { clearTimeout(t); },
+      now: d.now || function () { return Date.now(); }
     };
-    clearTimer();
-    gen = 0; inFlight = null; again = false;
-    state.adapter = opts.adapter || null;
-    state.db = null; state.info = null; state.mode = "read"; state.dirty = false; state.conflict = null;
-    state.userName = deps.store.get(USER_KEY) || "";
-    state.status = { kind: "clean", at: null, message: "" };
-    if (offChanged) offChanged();
-    offChanged = EDMS.bus.on("db:changed", onChanged);
+    state.user = null; state.db = null; state.version = 0; state.today = ""; state.asOf = "";
+    state.mode = "read"; state.status = { kind: "clean", message: "" }; state.stale = false;
+    busy = false; disabled = false; pendingLogin = null; sessionGen++;
   }
 
-  // The only way the UI changes data. Model calls emit 'db:changed' themselves; a direct change
-  // (no model call) gets one emitted here, so listeners always see exactly one event per change.
-  function commit(fn) {
-    if (state.mode !== "edit" || !state.db) throw fail("READ_ONLY", "Switch to Edit mode to change data");
-    var before = gen;
-    var result = fn(state.db);
-    if (gen === before) emit("db:changed", { op: "commit" });
-    return result;
+  // ---- session -------------------------------------------------------------------------
+  // A forced PIN change comes before anything else is shown.
+  async function ensurePin(user) {
+    if (user && user.mustChangePin) {
+      var l = ui().login;
+      if (l && l.changePin) await l.changePin(true);
+    }
+    return user;
   }
 
-  function loadErrorText(e) {
-    if (e && e.code === "SCHEMA_TOO_NEW") return "This data was made by a newer version of PortableEDMS. Update the app files.";
-    return (e && e.message) || String(e);
+  // One login screen at a time: every caller that meets a 401 waits on the same promise.
+  function loginOnce() {
+    if (pendingLogin) return pendingLogin;
+    var l = ui().login;
+    if (!l || !l.show) return Promise.reject(fail("AUTH", "Please log in again", 401));
+    pendingLogin = Promise.resolve(l.show()).then(ensurePin).then(function (u) {
+      pendingLogin = null;
+      disabled = false;
+      return u;
+    }, function (e) { pendingLogin = null; throw e; });
+    return pendingLogin;
   }
 
+  async function whoAmI() {
+    try { return await http().me(); } catch (e) {
+      if (!e || e.code !== "AUTH") throw e;
+      await loginOnce();
+      return http().me();
+    }
+  }
+
+  // The testable session flow: login when there is no token, forced PIN change, then the db.
+  async function boot() {
+    if (!http().token()) await loginOnce();
+    await ensurePin(await whoAmI());
+    await load();
+    schedulePoll();
+    return state;
+  }
+
+  // Loads the caller's db, version, today and user from the server.
   async function load() {
-    var res = await state.adapter.load();
-    state.db = res.db;
-    state.info = res.info;
-    emit("app:loaded", state.db);
-    return state.db;
+    var gen = sessionGen;
+    var r = await http().getDb();
+    if (gen !== sessionGen) return state;
+    state.db = r.db;
+    state.version = r.version;
+    state.today = r.today || state.today;
+    if (!state.asOf) state.asOf = state.today;
+    var prevUser = state.user && state.user.username;
+    state.user = r.user || state.user;
+    state.stale = false;
+    setMode(state.user && state.user.role === "dcc" ? "edit" : "read");
+    if (prevUser && state.user && prevUser !== state.user.username) emit("app:user", state.user);
+    emit("app:loaded", state);
+    emit("app:state", state.status);
+    return state;
   }
 
-  // ---- saving ---------------------------------------------------------------------------
-  function saveFailed(e) {
-    var code = e && e.code;
-    if (code === "CONFLICT" || code === "LOCK_LOST") {
-      state.conflict = { code: code, holder: e.holder || null, message: e.message };
-      clearTimer();
-      setStatus("conflict", { message: e.message });
-    } else if (code === "INVALID") {
-      setStatus("error", { message: e.message });
-      uiCall("showError", "Not saved: the data has errors", e.errors || [e.message]);
-    } else {
-      setStatus("error", { message: (e && e.message) || String(e) });
-      uiCall("showError", "Save failed", [(e && e.message) || String(e)]);
+  // The reload gate: never replace the db under an open form.
+  function refresh() {
+    if (formOpen()) {
+      state.stale = true;
+      emit("app:state", state.status);
+      return Promise.resolve(false);
     }
+    return load().then(function () { return true; });
+  }
+  // The user asked for it ('Reload'): load now.
+  function reload() { return load(); }
+
+  function markDisabled(e) {
+    if (!disabled) uiCall("showError", "Your account is disabled", [(e && e.message) || "Your account is disabled"]);
+    disabled = true;
+    setStatus("error", "Your account is disabled");
   }
 
-  async function saveOnce() {
-    var startGen = gen;
-    setStatus("saving");
+  // ---- writes ---------------------------------------------------------------------------
+  // Applies the op to the local db at once (throws on a validation or role error, nothing sent),
+  // then sends it. Returns {result, saved}: saved resolves true when the server took it (the db is
+  // then the server's), false when the server refused it (message shown, db reloaded), and
+  // rejects with code AUTH after a new login (the caller's form stays open).
+  function op(name, args) {
+    if (busy) throw fail("BUSY", "Saving, please wait");
+    if (!state.db || !state.user) throw fail("AUTH", "Please log in again", 401);
+    var db = state.db;
+    var payload = JSON.parse(JSON.stringify(args || {}));
+    var settingsBefore = JSON.stringify(db.settings);
+    var result, error = null, touched = false;
+    db.__journal = [];
     try {
-      var r = await state.adapter.save(state.db);
-      if (gen === startGen) state.dirty = false;
-      var download = state.adapter.kind === "download";
-      if (download) uiCall("toast", "Downloaded data.js. Copy it over the data.js in the project's data folder.", "warn");
-      setStatus(state.dirty ? "dirty" : "saved", { at: r && r.savedAt, download: download });
-      return true;
+      result = EDMS.ops.run(db, state.user, name, args || {}, { today: state.today || undefined });
     } catch (e) {
-      saveFailed(e);
-      return false;
+      error = e;
+    } finally {
+      touched = (db.__journal && db.__journal.length > 0) || JSON.stringify(db.settings) !== settingsBefore;
+      delete db.__journal;
     }
-  }
-
-  // One save at a time. A change made while a save runs is saved by the same call afterwards.
-  // Resolves true when everything is saved, false when a save failed (the UI was told why).
-  function save() {
-    if (inFlight) { again = true; return inFlight; }
-    if (state.mode !== "edit" || !state.dirty) return Promise.resolve(true);
-    if (state.conflict) return Promise.resolve(false);
-    inFlight = (async function () {
-      var ok = true;
-      try {
-        do {
-          again = false;
-          clearTimer();
-          ok = await saveOnce();
-        } while (ok && again && state.dirty && state.mode === "edit");
-      } finally {
-        inFlight = null;
-      }
-      return ok;
-    })();
-    return inFlight;
-  }
-
-  function whenIdle() { return inFlight ? inFlight.then(noop, noop) : Promise.resolve(); }
-
-  // ---- edit mode ---------------------------------------------------------------------------
-  function connectFailed(e) {
-    if (e && e.name === "AbortError") return "cancelled";
-    if (e && e.name === "SecurityError") {
-      uiCall("toast", "The browser needs a fresh click to open the folder: press Edit again.", "warn");
-    } else if (e && e.code === "WRONG_FOLDER") {
-      uiCall("showError", "Wrong folder", [e.message || "Pick the PortableEDMS folder: the one with a data folder that contains data.js."]);
-    } else if (e && e.code === "NO_FS_ACCESS") {
-      uiCall("showError", "This browser cannot edit the shared folder", [e.message,
-        "Open the app in Chrome or Edge, or ask the controller to switch to download mode."]);
-    } else {
-      uiCall("showError", "Could not open the folder", [(e && e.message) || String(e)]);
+    if (error) {
+      // model.batch rolls back added records only: a half-applied op is undone by a reload.
+      if (touched) refresh().catch(noop);
+      throw error;
     }
-    return "cancelled";
-  }
-
-  async function enterEdit() {
-    if (state.mode === "edit") return "edit";
-    var adapter = state.adapter;
-    if (!adapter) return "cancelled";
-    var name = deps.store.get(USER_KEY);
-    if (!name) {
-      name = await uiCall("askUserName", "");
-      name = name == null ? "" : String(name).trim();
-      if (!name) return "cancelled";
-      deps.store.set(USER_KEY, name);
-    }
-    state.userName = name;
-
-    try { await adapter.connect(); } catch (e) { return connectFailed(e); }
-
-    var r;
-    try { r = await adapter.acquireLock({ user: name }); } catch (e) {
-      uiCall("showError", "Could not write the edit lock", [(e && e.message) || String(e)]);
-      return "read";
-    }
-    if (!r.ok) {
-      var holder = r.holder || {};
-      var sameUser = !!holder.user && holder.user === name;
-      var canTakeOver = !!r.stale || sameUser;
-      var choice = await uiCall("lockHeld", { holder: holder, stale: !!r.stale, sameUser: sameUser, canTakeOver: canTakeOver });
-      if (choice !== "takeover" || !canTakeOver) return "read";
-      try { await adapter.acquireLock({ user: name, force: true }); } catch (e) {
-        uiCall("showError", "Could not write the edit lock", [(e && e.message) || String(e)]);
-        return "read";
-      }
-    }
-
-    var res;
-    try { res = await adapter.load(); } catch (e) {
-      try { await adapter.releaseLock(); } catch (ignore) { /* keep the first error */ }
-      uiCall("showError", "Could not load the data", [loadErrorText(e)]);
-      return "read";
-    }
-    state.db = res.db;
-    state.info = res.info;
-    state.dirty = false;
-    state.conflict = null;
-    setMode("edit");
-    setStatus("clean");
-    if (adapter.kind === "download") {
-      uiCall("toast", "Download mode: Save downloads a new data.js, which the controller copies over the one in the data folder.", "warn");
-    }
-    emit("app:loaded", state.db);
-    return "edit";
-  }
-
-  async function doneEditing() {
-    if (state.mode !== "edit") return true;
-    clearTimer();
-    await whenIdle();
-    if (state.conflict) {
-      uiCall("toast", "Resolve the conflict first: Reload, or Download my version.", "warn");
-      return false;
-    }
-    if (state.dirty && !(await save())) return false;
-    try { await state.adapter.releaseLock(); } catch (e) {
-      uiCall("toast", "Could not remove the edit lock: " + ((e && e.message) || e), "warn");
-    }
-    setMode("read");
-    setStatus("clean");
-    return true;
-  }
-
-  // Re-reads the data file. Unsaved changes are lost, so ask first.
-  async function reload() {
-    if (state.dirty && !(await uiCall("confirm", "Discard your unsaved changes and reload the data from the file?"))) return false;
-    clearTimer();
-    await whenIdle();
-    var adapter = state.adapter;
-    if (state.mode === "edit" && state.conflict && state.conflict.code === "LOCK_LOST") {
-      var r = null;
-      try { r = await adapter.acquireLock({ user: state.userName }); } catch (e) { r = null; }
-      if (!r || !r.ok) {
-        var who = r && r.holder && r.holder.user ? r.holder.user : "Someone else";
-        setMode("read");
-        uiCall("toast", who + " is editing now. You are in read-only mode.", "warn");
-      }
-    }
-    var res;
-    try { res = await adapter.load(); } catch (e) {
-      uiCall("showError", "Could not reload the data", [loadErrorText(e), "The data on screen is unchanged."]);
-      return false;
-    }
-    state.db = res.db;
-    state.info = res.info;
-    state.dirty = false;
-    state.conflict = null;
-    setStatus("clean");
-    emit("app:loaded", state.db);
-    return true;
-  }
-
-  // Saves the session's data as a download, whatever the storage mode (used on a conflict).
-  function downloadMine() {
-    var a = new EDMS.storage.DownloadAdapter({ download: deps.download || undefined });
-    return a.save(state.db).then(function () {
-      uiCall("toast", "Downloaded your version as data.js.", "info");
-      return true;
+    busy = true;
+    setStatus("saving");
+    emit("db:changed", { op: name });
+    var saved = http().op(name, payload).then(function () {
+      busy = false;
+      return refresh().then(function () { setStatus("clean"); return true; });
     }, function (e) {
-      uiCall("showError", "Could not download", e.errors || [e.message]);
+      busy = false;
+      return refused(e, true);
+    });
+    saved.catch(noop);   // v1-style callers may ignore it
+    return { result: result, saved: saved };
+  }
+
+  // After a failed op or send. show: op refusals are shown here; send errors go to the form.
+  function refused(e, show) {
+    var code = e && e.code;
+    if (code === "AUTH") {
+      setStatus("clean");
+      return loginOnce().then(function () { return refresh(); }).then(function () { throw e; });
+    }
+    if (code === "DISABLED") {
+      markDisabled(e);
+      if (show) return false;
+      throw e;
+    }
+    if (!show) { setStatus("clean"); return Promise.reject(e); }   // a send changed nothing locally
+    var lines = [(e && e.message) || "The change was not saved"];
+    if (e && Array.isArray(e.errors)) e.errors.slice(0, 20).forEach(function (x) { lines.push(x && x.msg ? (x.row ? "Row " + x.row + ": " : "") + x.msg : String(x)); });
+    uiCall("showError", "Not saved", lines);
+    return refresh().then(function () {
+      setStatus("clean");
+      return false;
+    }, function (e2) {
+      setStatus("error", (e2 && e2.message) || "Could not reload");
       return false;
     });
   }
 
-  // ---- small helpers for the UI ------------------------------------------------------
-  // ?data= becomes a <script src>: only relative paths are accepted.
-  function safeDataUrl(s) {
-    if (s == null) return DEFAULT_DATA;
-    s = String(s).trim();
-    if (!s) return DEFAULT_DATA;
-    // Browsers drop tabs/newlines inside URLs ('ht<TAB>tp:' becomes 'http:'): refuse any control char.
-    for (var i = 0; i < s.length; i++) if (s.charCodeAt(i) < 32 || s.charCodeAt(i) === 127) return null;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null;
-    var c = s.charAt(0);
-    if (c === "/" || c === BACKSLASH) return null;
-    return s;
+  // An op with files (submit, returnComments): not applied locally. Resolves the op's result
+  // after the db is reloaded; rejects with the server's error for the form to show.
+  function send(name, args, files) {
+    if (busy) throw fail("BUSY", "Saving, please wait");
+    if (!state.user) throw fail("AUTH", "Please log in again", 401);
+    busy = true;
+    setStatus("saving");
+    return http().send(name, args || {}, files || {}).then(function (r) {
+      busy = false;
+      return refresh().then(function () { setStatus("clean"); return r ? r.result : undefined; });
+    }, function (e) {
+      busy = false;
+      return refused(e, false);
+    });
   }
 
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  // ---- polling ---------------------------------------------------------------------------
+  function clearPoll() { if (timer && deps.clearTimer) { deps.clearTimer(timer); } timer = null; }
+  function schedulePoll() {
+    clearPoll();
+    if (!state.user || disabled) return;
+    timer = deps.setTimer(function () { timer = null; poll(); }, POLL_MS);
+  }
+  function poll() {
+    if (!state.user || disabled) return Promise.resolve();
+    if (busy || pendingLogin) { schedulePoll(); return Promise.resolve(); }
+    var gen = sessionGen;
+    return http().version().then(function (v) {
+      if (gen !== sessionGen) return null;
+      if (v !== state.version) return refresh();
+      return null;
+    }).catch(function (e) {
+      if (gen !== sessionGen) return null;
+      if (e && e.code === "AUTH") return loginOnce().then(function () { return refresh(); });
+      if (e && e.code === "DISABLED") { markDisabled(e); return null; }
+      return null;   // the server is away for a moment: try again next time
+    }).catch(noop).then(function () {
+      if (gen === sessionGen) schedulePoll();
+    });
+  }
+
+  async function logout() {
+    clearPoll();
+    try { await http().logout(); } catch (e) { /* the token goes anyway */ }
+    if (http().setToken) http().setToken(null);
+    sessionGen++;
+    busy = false; disabled = false; pendingLogin = null;
+    state.user = null; state.db = null; state.version = 0; state.stale = false;
+    state.status = { kind: "clean", message: "" };
+    emit("app:logout");
+  }
+
+  // ---- saved register views, per user in localStorage -------------------------------------
+  var views = {
+    get: function () {
+      if (!state.user) return [];
+      var raw = deps.store.get(VIEWS_KEY + state.user.username);
+      if (!raw) return [];
+      try { var v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+    },
+    set: function (list) {
+      if (!state.user) return;
+      deps.store.set(VIEWS_KEY + state.user.username, JSON.stringify(list || []));
+      emit("views:changed", list);
+    }
+  };
+
   function statusText(st) {
-    st = st || {};
+    st = st || state.status;
     switch (st.kind) {
-      case "dirty": return "Unsaved changes";
       case "saving": return "Saving…";
-      case "conflict": return "Conflict – reload";
-      case "error": return "Save failed";
-      case "saved": {
-        var d = st.at ? new Date(st.at) : null;
-        var hm = d && !isNaN(d.getTime()) ? " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) : "";
-        return (st.download ? "Downloaded" : "Saved") + hm;
-      }
+      case "error": return st.message || "Not saved";
       default: return "";
     }
   }
 
-  // ---- boot (browser only) ------------------------------------------------------------
+  // ---- start (browser only) -------------------------------------------------------------
   function markError(msg) {
     var body = g.document && g.document.body;
     if (body) body.setAttribute("data-edms-error", String(msg));
@@ -338,7 +296,7 @@
     }
   }
 
-  async function boot() {
+  async function start() {
     var doc = g.document;
     g.addEventListener("error", function (ev) { markError(ev && ev.message ? ev.message : "Script error"); });
     g.addEventListener("unhandledrejection", function (ev) {
@@ -346,44 +304,34 @@
       markError(r && r.message ? r.message : String(r));
     });
     g.addEventListener("beforeunload", function (ev) {
-      if (state.dirty) { ev.preventDefault(); ev.returnValue = ""; }
+      if (busy) { ev.preventDefault(); ev.returnValue = ""; }
     });
-
-    var params = new g.URLSearchParams(g.location.search);
-    state.params = params;
+    init({});
+    EDMS.bus.on("app:logout", function () { g.location.reload(); });
     var shell = EDMS.ui.shell;
-    var dataUrl = safeDataUrl(params.get("data"));
-    if (!dataUrl) {
-      init({});
-      shell.mount();
-      shell.showMessage("Invalid data path", ["?data= must be a relative path to a data.js file."]);
-      doc.body.setAttribute("data-edms-ready", "1");
-      return;
-    }
-    state.dataUrl = dataUrl;
-    init({ adapter: EDMS.storage.select({ dataUrl: dataUrl }) });
-    shell.mount();
     try {
-      await load();
+      await boot();
     } catch (e) {
-      if (e && e.code === "LOAD_FAILED") shell.showNoDatabase(dataUrl);
-      else shell.showMessage("Could not load the data", [loadErrorText(e)]);
+      if (shell && shell.mount) shell.mount();
+      if (shell && shell.showMessage) shell.showMessage("Could not start", [(e && e.message) || String(e)]);
       doc.body.setAttribute("data-edms-ready", "1");
       return;
     }
-    await shell.start(params);
+    if (shell && shell.mount) shell.mount();
+    if (shell && shell.start) await shell.start(new g.URLSearchParams(g.location.search));
     doc.body.setAttribute("data-edms-ready", "1");
   }
 
   EDMS.app = {
     state: state,
-    AUTOSAVE_MS: AUTOSAVE_MS,
-    init: init, load: load, commit: commit, save: save, whenIdle: whenIdle,
-    enterEdit: enterEdit, doneEditing: doneEditing, reload: reload, downloadMine: downloadMine,
-    safeDataUrl: safeDataUrl, statusText: statusText, boot: boot
+    POLL_MS: POLL_MS,
+    init: init, boot: boot, load: load, reload: reload, refresh: refresh, poll: poll,
+    op: op, send: send, logout: logout, views: views,
+    deps: function () { return deps; },
+    statusText: statusText, start: start
   };
 
   if (g.document && g.document.body && !g.EDMS_NO_BOOT) {
-    boot().catch(function (e) { markError((e && e.message) || String(e)); });
+    start().catch(function (e) { markError((e && e.message) || String(e)); });
   }
 })(typeof window !== "undefined" ? window : globalThis);

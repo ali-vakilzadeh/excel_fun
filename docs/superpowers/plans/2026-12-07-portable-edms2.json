@@ -1022,18 +1022,30 @@
   {
    "id": "WP4",
    "title": "Browser foundation: HTTP client, controller, login, DCC parity with v1 screens",
-   "status": "pending",
+   "status": "in_progress",
    "sessionBudget": "full session (the largest UI package; split T4.3 into WP4b if the session runs short)",
    "dependsOn": [
     "WP3"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-07 started in the same session as WP3, per user instruction (native, on main). Advisor consulted before code: map errors by status and route, never by message text; one pending login promise; one reload gate (a form open -> stale flag + app:state, else load) for polls, after a re-login and after a refused op; no polling while saving, logged out or disabled; version from getDb; db.__journal and the settings snapshot removed in a finally, a reload when a throwing op touched anything; saved pre-caught; send rejects to its caller without showError; boot split from the DOM start; keep the inline error script and data-edms-ready; index order mirrors the hooks.",
+    "Pre-flight: WP2/WP3 server -> T4.1 http: POST /api/edms/pin returns {ok, token} with a new token (the PIN change ends old sessions) -> changePin stores it. Login errors come in PocketBase's shape {status, message, data}: 400 -> BAD_LOGIN, 403 -> DISABLED; any other 401 -> AUTH and the token is forgotten. {path} file refs in op args are refused by the server -> uploads go as {upload: 'fN'} parts (send). The file token expires in 180 s -> fileUrl fetches a fresh one per link. The file route answers 403 to a vendor and 404 to other roles for a path outside their scope -> the browser shows the server's message.",
+    "T4.1 done: storage/http.js (EDMS.http: token in localStorage 'edms2.token', raw token in Authorization, errors Error{code, message, status[, errors]}, NETWORK on a fetch failure), app.js rewritten (EDMS.app: boot = login if no token -> forced PIN change -> me -> getDb -> poll every 20 s; op = apply locally via EDMS.ops.run, then POST; send = multipart, no local apply; views per user in 'edms2.views.<username>'; start() is the browser-only part), ui/login.js (full-page name + PIN screen, PIN change with no Cancel when forced), dom.js ui.isFormOpen/closeForm/addFormGuard, index.html with the v2 script list. tests/app2.test.js: 24 tests (16 controller, 7 http, 1 index order). Red: 23 new failing, 251 passing; green: 275/275 with EDMS_REQUIRE_SERVER=1. The login screens are checked in a browser by T4.3, not by a unit test.",
+    "T4.1 Ruling: boot() is the testable session flow and start() the DOM part (error listeners, shell mount, data-edms-ready) — tests drive boot with fakes, the page calls start — cost if wrong: none (start is three lines of glue).",
+    "T4.1 Ruling: op's saved rejects with code AUTH after a 401 (after the new login), though the interface says Promise<boolean>; it is pre-caught so callers that ignore it raise no unhandled rejection — the open form must know the change was not saved and stay open (RF5) — cost if wrong: callers that await saved must catch AUTH.",
+    "T4.1 Ruling: send() never calls ui.showError; every refusal rejects to the calling form, which shows it next to the files the user chose — the user is still in the form — cost if wrong: a caller that forgets to catch shows nothing (the page-level unhandledrejection banner still catches it).",
+    "T4.1 Ruling: after a 401 and a new login the db reload goes through the gate (stale flag when a form is open), as do refused ops and polls; only the user's own 'Reload' loads unconditionally — a reload under an open form would drop what the user typed — cost if wrong: the user sees 'New changes - Reload' and must click it.",
+    "T4.1 Ruling: a 403 DISABLED shows its message once, sets status 'error' and stops polling; the db is not reloaded — a disabled account can do nothing more — cost if wrong: the screen keeps the last data until the page is reloaded.",
+    "T4.1 Ruling: a refused send does not reload the db (nothing was applied locally); a refused op does (its local change must go) — cost if wrong: none.",
+    "T4.1 Ruling: ui.isFormOpen counts open modals except message modals (showError and confirm pass {message: true}); other screens can add checks with ui.addFormGuard(fn) (for T4.2's doc panel) — without this the error dialog shown for a refused op would itself block the reload of that op — cost if wrong: a modal that should count as a form must not pass message: true.",
+    "T4.1 Ruling: the op args are copied (JSON) before the local run and the copy is sent — an op must not send what its local run changed — cost if wrong: args that are not JSON (none today) would be lost; files go through send()."
+   ],
    "goal": "Users log in at http://<host>:8090; the DCC can do everything v1's editor could, through the server; other roles read.",
    "tasks": [
     {
      "id": "T4.1",
      "title": "HTTP client, controller rewrite, login and PIN screens",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/storage/http.js",

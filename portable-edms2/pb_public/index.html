@@ -7,10 +7,49 @@
 <link rel="stylesheet" href="app/css/edms.css">
 </head>
 <body>
-<!-- Placeholder until WP4 brings back the screens (login, register, dashboards). -->
-<main class="view">
-<h1>PortableEDMS 2 - server is running</h1>
-<p>The screens are still being built. This page only shows that the host PC is serving PortableEDMS 2.</p>
-</main>
+<script>
+  // Catches errors from the very first script on (load order mistakes included).
+  // app.js adds the banner; this only records the message for the end-to-end tests.
+  (function () {
+    function mark(msg) { document.body.setAttribute("data-edms-error", String(msg)); }
+    window.addEventListener("error", function (e) { mark(e && e.message ? e.message : "Script error"); });
+    window.addEventListener("unhandledrejection", function (e) { var r = e && e.reason; mark(r && r.message ? r.message : String(r)); });
+  })();
+</script>
+<header id="hdr" class="hdr"></header>
+<div id="errbar" class="banner banner-error" role="alert" hidden></div>
+<div id="banner" class="banner" role="alert" hidden></div>
+<nav id="tabs" class="tabs" role="tablist" aria-label="Sections"></nav>
+<div class="workspace">
+<main id="view" class="view"></main>
+<aside id="panel" class="panel" aria-label="Document" hidden></aside>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<!-- Same order as pb_hooks/lib/core.js for the shared core; io/ before core/ops.js. -->
+<script src="app/js/core/ns.js"></script>
+<script src="app/js/core/model.js"></script>
+<script src="app/js/core/numbering.js"></script>
+<script src="app/js/core/journal.js"></script>
+<script src="app/js/core/actions.js"></script>
+<script src="app/js/core/status.js"></script>
+<script src="app/js/core/query.js"></script>
+<script src="app/js/core/progress.js"></script>
+<script src="app/js/core/roles.js"></script>
+<script src="app/js/core/scope.js"></script>
+<script src="app/js/io/csv.js"></script>
+<script src="app/js/io/import.js"></script>
+<script src="app/js/io/export.js"></script>
+<script src="app/js/core/ops.js"></script>
+<script src="app/js/storage/http.js"></script>
+<script src="app/js/ui/dom.js"></script>
+<script src="app/js/ui/login.js"></script>
+<script src="app/js/ui/shell.js"></script>
+<script src="app/js/ui/register.js"></script>
+<script src="app/js/ui/doc-panel.js"></script>
+<script src="app/js/ui/transmittals.js"></script>
+<script src="app/js/ui/sheets.js"></script>
+<script src="app/js/ui/import-view.js"></script>
+<script src="app/js/ui/settings.js"></script>
+<script src="app/js/app.js"></script>
 </body>
 </html>

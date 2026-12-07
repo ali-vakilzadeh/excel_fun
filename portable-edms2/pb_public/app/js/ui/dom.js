@@ -43,7 +43,18 @@
     setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, kind === "info" ? 4000 : 8000);
   }
 
-  // modal({title, body: Element|string, actions: [{label, primary?, onClick(close)}], onClose, wide?}) -> close()
+  // modal({title, body: Element|string, actions: [{label, primary?, onClick(close)}], onClose, wide?, message?}) -> close()
+  // Open modals other than messages ({message: true}): the controller does not reload the db
+  // under them (ui.isFormOpen). Other screens can add checks with ui.addFormGuard(fn).
+  var openForms = [], formGuards = [];
+  function isFormOpen() {
+    if (openForms.length) return true;
+    for (var i = 0; i < formGuards.length; i++) { try { if (formGuards[i]()) return true; } catch (e) { /* a guard never blocks */ } }
+    return false;
+  }
+  function closeForm() { var c = openForms[openForms.length - 1]; if (c) c(); }
+  function addFormGuard(fn) { formGuards.push(fn); }
+
   function modal(o) {
     var doc = g.document;
     var prevFocus = doc.activeElement;
@@ -53,6 +64,8 @@
       if (closed) return;
       closed = true;
       doc.removeEventListener("keydown", onKey, true);
+      var at = openForms.indexOf(close);
+      if (at >= 0) openForms.splice(at, 1);
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       if (o.onClose) o.onClose();
       if (prevFocus && prevFocus.focus) { try { prevFocus.focus(); } catch (e) { /* gone */ } }
@@ -71,6 +84,7 @@
     overlay = h("div", { class: "overlay" }, box);
     doc.body.appendChild(overlay);
     doc.addEventListener("keydown", onKey, true);
+    if (!o.message) openForms.push(close);
     var first = box.querySelector("input, select, textarea") || buttons.filter(function (b) { return b.className.indexOf("btn-primary") >= 0; })[0] || buttons[0];
     if (first) first.focus();
     return close;
@@ -80,7 +94,7 @@
     return new Promise(function (resolve) {
       var answer = false;
       modal({
-        title: "Please confirm",
+        title: "Please confirm", message: true,
         body: h("p", null, msg),
         actions: [
           { label: "Cancel" },
@@ -148,6 +162,9 @@
   ui.afterPointer = afterPointer;
   ui.toast = toast;
   ui.modal = modal;
+  ui.isFormOpen = isFormOpen;
+  ui.closeForm = closeForm;
+  ui.addFormGuard = addFormGuard;
   ui.confirm = confirm;
   ui.prompt = prompt;
   ui.download = download;
