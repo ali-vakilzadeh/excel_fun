@@ -179,7 +179,7 @@
     if (e && e.name === "SecurityError") {
       uiCall("toast", "The browser needs a fresh click to open the folder: press Edit again.", "warn");
     } else if (e && e.code === "WRONG_FOLDER") {
-      uiCall("showError", "Wrong folder", ["Pick the PortableEDMS folder: the one with a data folder that contains data.js."]);
+      uiCall("showError", "Wrong folder", [e.message || "Pick the PortableEDMS folder: the one with a data folder that contains data.js."]);
     } else if (e && e.code === "NO_FS_ACCESS") {
       uiCall("showError", "This browser cannot edit the shared folder", [e.message,
         "Open the app in Chrome or Edge, or ask the controller to switch to download mode."]);

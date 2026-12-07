@@ -320,7 +320,7 @@ Your Windows file server may keep its own backups too (*Previous Versions*). Ask
 |---|---|
 | **"Someone is editing"** when you click Edit | Another person (named in the message) is editing. Ask them to click **Done editing**. If the lock is **in your own name**, for example a window you closed without Done editing, or if it is **older than 12 hours**, you can click **Take over**. |
 | **"data/data.js was changed by someone else"** (a conflict) | Someone else saved the file since you opened it. Nothing was overwritten. To keep your latest changes, first click **Download my version**: this saves your copy to *Downloads*. Then click **Reload**, and enter the changes again. Your downloaded copy shows what they were. |
-| **"Wrong folder"** after Edit | You picked a different folder. Pick the `portable-edms` folder, the one that has `data\data.js` inside. |
+| **"Wrong folder"** after Edit | The message names the folder you picked. Pick the `portable-edms` folder itself: the one that holds `index.html` and the `data` folder. Do not pick the `data` folder. If the app had remembered a folder that was moved or deleted, it forgets it; press **Edit** again to pick. |
 | **"This browser cannot edit the shared folder"** | Open the page in Chrome or Edge. Other browsers can only read. |
 | **No Edit button** | You are looking at the demo (`demo.html`, the header says *viewing demo/demo-data.js*). Open `index.html` instead. |
 | **"No database found"** | `data\data.js` is missing. Restore a backup (section 8), or copy the empty `data.js` from a fresh download for a new project. |

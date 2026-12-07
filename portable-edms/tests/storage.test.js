@@ -133,6 +133,59 @@ test("connect: reuses the remembered handle when permission is granted, else ask
   assert.equal(picks, 1);
 });
 
+test("connect: picking the data folder itself says so and names the folder above", async () => {
+  const { E, root, c } = world();
+  const dataDir = await root.getDirectoryHandle("data");
+  const idb = { getHandle: async () => null, setHandle: async () => {} };
+  const a = new E.storage.FileFolderAdapter({ now: c.now, idb, pickDirectory: async () => dataDir });
+  const err = await rejectsCode(a.connect(), "WRONG_FOLDER");
+  assert.equal(err.reason, "PICKED_DATA_FOLDER");
+  assert.match(err.message, /folder above/);
+  assert.equal(a.canWrite, false);
+});
+
+test("connect: a wrong folder's message names the folder that was picked", async () => {
+  const { E, c } = world();
+  const wrong = new (ffs.FakeDir)("Downloads");
+  const a = new E.storage.FileFolderAdapter({ now: c.now, idb: null, pickDirectory: async () => wrong });
+  const err = await rejectsCode(a.connect(), "WRONG_FOLDER");
+  assert.equal(err.reason, "NO_DATA_FILE");
+  assert.match(err.message, /Downloads/);
+});
+
+test("connect: a remembered folder that no longer holds data/data.js is forgotten and the picker is shown", async () => {
+  const { E, root, c } = world();
+  const gone = ffs.makeRoot({ "readme.txt": "x" }); // e.g. the copy was moved, or another copy was opened
+  let stored = gone, picks = 0;
+  const idb = {
+    getHandle: async () => stored,
+    setHandle: async (h) => { stored = h; },
+    clearHandle: async () => { stored = null; }
+  };
+  const a = new E.storage.FileFolderAdapter({ now: c.now, idb, pickDirectory: async () => { picks++; return root; } });
+  await a.connect();
+  assert.equal(picks, 1);
+  assert.equal(a.canWrite, true);
+  assert.equal(stored, root);
+});
+
+test("connect: when the picker refuses after a bad remembered folder, that folder is still forgotten", async () => {
+  const { E, root, c } = world();
+  const gone = ffs.makeRoot({ "readme.txt": "x" });
+  let stored = gone;
+  const idb = { getHandle: async () => stored, setHandle: async (h) => { stored = h; }, clearHandle: async () => { stored = null; } };
+  const sec = new Error("Must be handling a user gesture"); sec.name = "SecurityError";
+  const a = new E.storage.FileFolderAdapter({ now: c.now, idb, pickDirectory: async () => { throw sec; } });
+  let err = null;
+  try { await a.connect(); } catch (e) { err = e; }
+  assert.equal(err && err.name, "SecurityError");
+  assert.equal(stored, null);
+  // the next press of Edit goes straight to the picker
+  const b = new E.storage.FileFolderAdapter({ now: c.now, idb, pickDirectory: async () => root });
+  await b.connect();
+  assert.equal(stored, root);
+});
+
 test("editor load: reads data/data.js through the handle and records lastModified", async () => {
   const { db, adapter } = world();
   const a = adapter();

@@ -146,6 +146,12 @@ test("app: WRONG_FOLDER and SecurityError from connect are shown and keep read m
   assert.equal(t.app.state.mode, "read");
   assert.match(t.ui.errors.map((e) => e.title + " " + e.lines.join(" ")).join(" "), /data\.js/);
 
+  const picked = await w.root.getDirectoryHandle("data"); // the data folder itself
+  const t3 = await openTab(w, { pick: async () => picked });
+  assert.equal(await t3.app.enterEdit(), "cancelled");
+  assert.match(t3.ui.errors.map((e) => e.lines.join(" ")).join(" "), /folder above/,
+    "the app shows the adapter's specific reason, not one generic line");
+
   const sec = new Error("Must be handling a user gesture"); sec.name = "SecurityError";
   const t2 = await openTab(w, { pick: async () => { throw sec; } });
   assert.equal(await t2.app.enterEdit(), "cancelled");

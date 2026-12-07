@@ -73,6 +73,10 @@
     setHandle: function (h) {
       if (!g.indexedDB) return Promise.resolve();
       return idb._tx("readwrite", function (st) { return st.put(h, "root"); }).then(function () {});
+    },
+    clearHandle: function () {
+      if (!g.indexedDB) return Promise.resolve();
+      return idb._tx("readwrite", function (st) { return st.delete("root"); }).then(function () {});
     }
   };
   storage.idb = idb;
@@ -163,29 +167,53 @@
     if (h.requestPermission) return (await h.requestPermission(RW)) === "granted";
     return false;
   }
-  async function isProjectFolder(dir) {
+  function isMissing(e) { return isNotFound(e) || (!!e && e.name === "TypeMismatchError"); }
+  async function hasEntry(dir, kind, name) {
     try {
-      var data = await dir.getDirectoryHandle("data");
-      await data.getFileHandle("data.js");
+      if (kind === "dir") await dir.getDirectoryHandle(name); else await dir.getFileHandle(name);
       return true;
     } catch (e) {
-      if (isNotFound(e) || e.name === "TypeMismatchError") return false;
-      throw e;
+      if (isMissing(e)) return false;
+      throw e; // a real access error is not a wrong folder: let the caller show it as it is
     }
+  }
+  // Returns null when dir is a project folder (it holds data/data.js), else the WRONG_FOLDER error.
+  async function checkProjectFolder(dir) {
+    if (await hasEntry(dir, "dir", "data")) {
+      var data = await dir.getDirectoryHandle("data");
+      if (await hasEntry(data, "file", "data.js")) return null;
+    }
+    var name = dir && dir.name ? "\"" + dir.name + "\"" : "That folder";
+    if (await hasEntry(dir, "file", "data.js")) {
+      return fail("WRONG_FOLDER", name + " is the data folder. Pick the folder above it: the PortableEDMS folder, " +
+        "which holds index.html and the data folder.", { reason: "PICKED_DATA_FOLDER", folder: dir.name || "" });
+    }
+    return fail("WRONG_FOLDER", name + " has no data folder with data.js in it. Pick the PortableEDMS folder, " +
+      "which holds index.html and the data folder.", { reason: "NO_DATA_FILE", folder: dir.name || "" });
   }
 
   // Needs a user gesture in the browser (it may show the folder picker or a permission prompt).
   FileFolderAdapter.prototype.connect = async function () {
-    var dir = this.dirHandle;
+    var dir = this.dirHandle, remembered = false;
     if (!dir && this._idb) {
       try {
         var h = await this._idb.getHandle();
-        if (h && (await hasPermission(h))) dir = h;
+        if (h && (await hasPermission(h))) { dir = h; remembered = true; }
       } catch (e) { dir = null; } // a stale or unusable remembered handle: fall back to the picker
     }
-    if (!dir) dir = await this._pick();
-    if (!(await isProjectFolder(dir))) {
-      throw fail("WRONG_FOLDER", "Pick the PortableEDMS folder: the one that contains data\\data.js");
+    if (remembered) {
+      var bad = null;
+      try { bad = await checkProjectFolder(dir); } catch (e) { bad = e; }
+      if (bad) {
+        // The remembered folder was moved, emptied, or is another copy: forget it and ask again.
+        if (this._idb.clearHandle) { try { await this._idb.clearHandle(); } catch (e) { /* optional */ } }
+        dir = null;
+      }
+    }
+    if (!dir) {
+      dir = await this._pick();
+      var wrong = await checkProjectFolder(dir);
+      if (wrong) throw wrong;
     }
     this.dirHandle = dir;
     if (this._idb) { try { await this._idb.setHandle(dir); } catch (e) { /* remembering is optional */ } }
