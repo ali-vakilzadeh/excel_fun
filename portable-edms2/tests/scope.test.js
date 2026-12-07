@@ -54,11 +54,12 @@ function fixture() {
   const crsC = back.commentSheets.find((c) => c.docId === u1c.id);
   M.update(db, "commentSheets", crsC.id, { forwardedTrId: fwd.id });
   M.add(db, "replySheets", { number: "RPL-0001", docId: v2a.id, revId: r2a.id, date: "2026-02-07", file: "files/QQV2CO/reply.pdf" });
+  M.add(db, "replySheets", { number: "RPL-0002", docId: u1c.id, revId: r1c.id, date: "2026-02-09", file: "files/V1/reply.pdf" });
   M.add(db, "additionRequests", { number: "AR-0001", date: "2026-02-08", partyId: "p_V2", requestedBy: "vendor2",
     fields: { docNo: "QQV2-NEW-1", title: "QQV2 new doc" }, reason: "QQV2 reason" });
   M.add(db, "additionRequests", { number: "AR-0002", date: "2026-02-08", partyId: "p_V1", requestedBy: "vendor1",
     fields: { docNo: "V1-NEW-1", title: "V1 new doc" }, reason: "missing" });
-  return { E, M, A, db, u1a, u1b, u1c, v2a, r1a, shared, crsB, crsC, fwd };
+  return { E, M, A, db, u1a, u1b, u1c, v2a, r1a, r1b, r1c, shared, back, crsB, crsC, fwd };
 }
 
 test("roles: the six roles; reviewerKey, isOriginatorRole, readsAll", () => {
@@ -85,7 +86,7 @@ test("vendor scope: nothing of vendor 2 reaches vendor 1", () => {
 });
 
 test("vendor scope: own records kept, shared TR-OUT trimmed, CRS only once forwarded", () => {
-  const { E, db, u1a, u1b, u1c, r1a, shared, crsB, crsC, fwd } = fixture();
+  const { E, db, u1a, u1b, u1c, r1a, r1b, r1c, shared, back, crsB, crsC, fwd } = fixture();
   const v = plain(E.scope.forUser(db, U.vendor1));
   assert.deepStrictEqual(v.documents.map((d) => d.docNo).sort(), ["V1-001", "V1-002", "V1-003"]);
   assert.ok(v.revisions.every((r) => [u1a.id, u1b.id, u1c.id].includes(r.docId)));
@@ -103,7 +104,12 @@ test("vendor scope: own records kept, shared TR-OUT trimmed, CRS only once forwa
   assert.equal(v.transmittals.find((t) => t.id === fwd.id).toId, "p_V1");
   assert.deepStrictEqual(v.commentSheets.map((c) => c.id), [crsC.id]);
   assert.equal(v.commentSheets.some((c) => c.id === crsB.id), false);
-  assert.deepStrictEqual(v.replySheets, []);
+  assert.deepStrictEqual(v.replySheets.map((r) => r.number), ["RPL-0002"]);
+  // The reviewer's return carries no result: the vendor learns nothing before the DCC forwards.
+  const ret = v.transmittals.find((t) => t.id === back.tr.id);
+  assert.deepStrictEqual(ret.items, [{ docId: u1b.id, revId: r1b.id }, { docId: u1c.id, revId: r1c.id }]);
+  assert.deepStrictEqual([ret.fromId, ret.toId, ret.file, ret.notes], ["p_A", "p_CTRL", null, null]);
+  v.transmittals.forEach((t) => t.items.forEach((it) => assert.deepStrictEqual(Object.keys(it).sort(), ["docId", "revId"])));
   assert.deepStrictEqual(v.additionRequests.map((a) => a.number), ["AR-0002"]);
   assert.deepStrictEqual(v.settings.parties.map((p) => p.id).sort(), ["p_A", "p_B", "p_CTRL", "p_V1"]);
   assert.deepStrictEqual(v.settings.progress, plain(db.settings.progress));
