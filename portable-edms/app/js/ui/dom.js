@@ -121,14 +121,23 @@
   // Holds re-renders while a mouse button or finger is down. Pressing a button blurs a text field
   // whose change event commits; re-rendering at that moment replaced the pressed button, so its
   // click was lost (press again). Held work runs just after pointerup, which is after the click.
+  // A press whose pointerup never arrives (released outside the window) is let go after
+  // SAFETY_MS, so the view cannot stay frozen.
+  var SAFETY_MS = 1500;
   function pointerGate(target, setTimer) {
-    var down = false, queue = [];
-    function flush() { var q = queue; queue = []; q.forEach(function (fn) { fn(); }); }
+    var down = false, press = 0, safetyFor = -1, queue = [];
+    function flush() { if (down) return; var q = queue; queue = []; q.forEach(function (fn) { fn(); }); }
     function release() { if (!down) return; down = false; setTimer(flush, 0); }
-    target.addEventListener("pointerdown", function () { down = true; }, true);
+    target.addEventListener("pointerdown", function () { down = true; press++; }, true);
     target.addEventListener("pointerup", release, true);
     target.addEventListener("pointercancel", release, true);
-    return function later(fn) { if (down) queue.push(fn); else fn(); };
+    return function later(fn) {
+      if (!down) { fn(); return; }
+      queue.push(fn);
+      if (safetyFor === press) return;
+      var mine = safetyFor = press;
+      setTimer(function () { if (press === mine) release(); }, SAFETY_MS);
+    };
   }
   var gate = g.document && g.document.addEventListener ? pointerGate(g.document, function (fn, ms) { return setTimeout(fn, ms); }) : null;
   function afterPointer(fn) { if (gate) gate(fn); else fn(); }

@@ -32,3 +32,25 @@ test("dom.afterPointer: without a page (Node) it runs at once", () => {
   E.ui.afterPointer(() => n++);
   assert.equal(n, 1);
 });
+
+test("dom.pointerGate: a press whose pointerup never comes still releases held work (safety timer)", () => {
+  const E = load(["core/ns.js", "ui/dom.js"]);
+  const target = new EventTarget();
+  const timers = [];
+  const later = E.ui.pointerGate(target, (fn, ms) => timers.push({ fn, ms }));
+  const ran = [];
+  target.dispatchEvent(new Event("pointerdown"));
+  later(() => ran.push("held"));
+  assert.deepStrictEqual(ran, []);
+  const safety = timers.find((t) => t.ms >= 1000);
+  assert.ok(safety, "a safety timer is set when work is held");
+  safety.fn();
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.deepStrictEqual(ran, ["held"], "released after the safety timer");
+  // A later press is not cut short by an old press's safety timer.
+  target.dispatchEvent(new Event("pointerdown"));
+  later(() => ran.push("second"));
+  safety.fn();
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.deepStrictEqual(ran, ["held"], "the old timer does not release the new press");
+});
