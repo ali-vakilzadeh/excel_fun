@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 // PortableEDMS 2 collections, the users auth fields and the PIN rule.
 // Every rule is null: only the superuser may use the generic record API. The app reads and
-// writes through the /api/edms routes in pb_hooks. Seeding is done in pb_hooks (onBootstrap).
+// writes through the /api/edms routes in pb_hooks. Seeding is the next migration.
 
 const ROLES = ["sysadmin", "dcc", "vendor", "agent", "client", "viewer"];
 const DATA_COLLECTIONS = ["edms_meta", "documents", "revisions", "transmittals", "commentSheets", "replySheets", "additionRequests"];
