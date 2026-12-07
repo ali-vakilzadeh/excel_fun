@@ -578,7 +578,7 @@
   {
    "id": "WP2",
    "title": "The op registry (pure, Node-tested)",
-   "status": "in_progress",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP1"
@@ -610,7 +610,11 @@
     "T2.2 note for a later WP: the PocketBase hooks' core.js must load io/import.js before ops.js (importMdl uses EDMS.importer).",
     "T2.3 done: test(edms2): every op persists exactly through the journal (new tests/ops-journal.test.js, the ops fixture moved to tests/helpers/ops-fixture.js). 36 cases cover all 29 op names (a test fails if a name has no case or a case names no op); each case must change the db. Suite 229/229, also with EDMS_REQUIRE_SERVER=1.",
     "T2.3: Ruling: the round trip passed on its first run (the brief expected RED): T2.1 and T2.2 already route every record write through model.add/update/remove. The test was proved by four seeded holes, each caught then reverted: forwardComments setting forwardedTrId by direct assignment, revisions not journaled, revisions missing from docIdsOf, a top-level db field written outside the store. No journal fix was needed. Cost if wrong: none; a later op that writes around the model fails this test.",
-    "T2.3: Ruling: beyond the brief, each case also checks that every document whose status.of result changed (or that is new) is in journal docIds (or docIds is 'all'), since the server refreshes documents.lastState from docIds; records are compared sorted by id because the store has no order. Cost if wrong: none."
+    "T2.3: Ruling: beyond the brief, each case also checks that every document whose status.of result changed (or that is new) is in journal docIds (or docIds is 'all'), since the server refreshes documents.lastState from docIds; records are compared sorted by id because the store has no order. Cost if wrong: none.",
+    "Final review: self-review (no fresh reviewer requested for WP2), against the T2.2 interfaces and the spec: forwardToReviewers, forwardComments, decideAddition, addDocument, markAsBuilt, importMdl, record.*, v1.*, settings.*, admin.* and the importer changes read line by line; disabled reviewers are refused by actions.sendToReviewers (REVIEWER_DISABLED). No Critical or Important finding.",
+    "Final: minor (deferred): record.update lets the DCC set documents.originatorId to any existing party (only the model's ref check), while addDocument and decideAddition require a vendor party or the review agent.",
+    "Final: minor (deferred): an importMdl that adds custom fields changes settings inside the batch; model.batch rolls back appends only, so a failure inside apply after preview passed (not reachable today) would leave the new fields.",
+    "2026-12-07 WP2 done: 0ebc371. Suite 229/229 (also with EDMS_REQUIRE_SERVER=1)."
    ],
    "goal": "Every v2 write is a named op with its role check, forced fields and state checks, runnable on any db in Node.",
    "tasks": [
