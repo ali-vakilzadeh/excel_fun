@@ -1,8 +1,8 @@
-﻿/// <reference path="../pb_data/types.d.ts" />
+/// <reference path="../pb_data/types.d.ts" />
 // PortableEDMS 2 routes and hooks. Handlers run in pooled VMs and cannot see this file's
 // top-level variables: each handler require()s what it needs.
 
-routerAdd("GET", "/api/edms/pong", (e) => {
+routerAdd("GET", "/api/edms/ping", (e) => {
   const paths = require(`${__hooks}/lib/paths.js`);
   return e.json(200, { ok: true, root: paths.root() });
 });
@@ -56,7 +56,7 @@ routerAdd("POST", "/api/edms/pin", (e) => {
     const pin = String(body.pin == null ? "" : body.pin);
     if (!rec.validatePassword(oldPin)) throw auth.fail(400, "BAD_PIN", "The current PIN is wrong");
     if (!auth.PIN_RE.test(pin)) throw auth.fail(400, "BAD_PIN", "The new PIN must be exactly 4 digits");
-    if (false) throw auth.fail(400, "BAD_PIN", "Choose a PIN other than 0000");
+    if (pin === "0000") throw auth.fail(400, "BAD_PIN", "Choose a PIN other than 0000");
     rec.setPassword(pin);
     rec.set("mustChangePin", false);
     e.app.save(rec);

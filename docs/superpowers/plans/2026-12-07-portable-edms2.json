@@ -5,7 +5,7 @@
  "goal": "PortableEDMS 2: v1's register, status engine and screens on a PocketBase server on one LAN host PC, with 13 named users in 6 roles logging in with a 4-digit PIN, role dashboards, vendor privacy enforced by the server, checked file uploads copied to dcc-files/, man-hour weighted MDL progress, an activity log and daily data snapshots with restore.",
  "architecture": "All rules live in pure, synchronous core modules (v1's model/status/actions/query plus new journal, roles, scope, progress, ops) that run unchanged in Node tests, in the browser and inside PocketBase JS hooks (require). The server has one read route (GET /api/edms/db: whole db, or the vendor-trimmed db from EDMS.scope) and one write route (POST /api/edms/op: named operation, role-checked by EDMS.ops, run on the loaded db inside one transaction, persisted from the db's change journal, logged). The browser keeps v1's db-in-memory UI; the DCC keeps v1's editing screens with commit(fn) replaced by EDMS.app.op(name, args).",
  "techStack": [
-  "PocketBase v0.40.6 (Windows amd64; Go, SQLite, goja JS hooks)",
+  "PocketBase v0.43.0 (Windows amd64; Go, SQLite, goja JS hooks)",
   "HTML5, CSS, JavaScript classic scripts (no modules, no build, no CDN, no npm deps)",
   "plain fetch (no PocketBase JS SDK)",
   "Node 24 node:test + node:vm for unit tests",
@@ -19,7 +19,7 @@
  "globalConstraints": [
   "Never modify portable-edms/ (v1). The user keeps using it.",
   "Run tests from the repo root: node --test \"portable-edms2/tests/**/*.test.js\". Server tests need portable-edms2/bin/pocketbase.exe (git-ignored), fetched by powershell -File portable-edms2/tools/get-pocketbase.ps1. Without the exe they skip; with EDMS_REQUIRE_SERVER=1 a missing exe FAILS them. Every exit criterion runs with EDMS_REQUIRE_SERVER=1 (PowerShell: $env:EDMS_REQUIRE_SERVER=1).",
-  "PocketBase is pinned: v0.40.6, pocketbase_0.40.6_windows_amd64.zip from github.com/pocketbase/pocketbase/releases, SHA-256 33a2a1d255cadded77346fc7f5de37dca21ba4bad0d9cae0235a50b3b703d6d9. Never commit the exe.",
+  "PocketBase is pinned: v0.43.0 (WP0 ruling; was v0.40.6), pocketbase_0.43.0_windows_amd64.zip, pinned by the SHA-256 of pocketbase.exe: 9d41102da6dd90d6142582aa25a025e0b2a5452442254f48c7daf87de62c52a4. get-pocketbase.ps1 downloads it, or copies a local download with -From <folder or exe>. Never commit the exe.",
   "Layout: pb_public/index.html and pb_public/app/{css,js} (served to browsers); pb_hooks/*.pb.js and pb_hooks/lib/*.js; pb_migrations/*.js; tools/; tests/; bin/, pb_data/, dcc-files/, snapshots/ are git-ignored and created on the host. start-edms.cmd runs bin/pocketbase.exe serve --http=0.0.0.0:8090 --dir=pb_data --hooksDir=pb_hooks --migrationsDir=pb_migrations --publicDir=pb_public from the portable-edms2 folder.",
   "Data root for dcc-files/ and snapshots/: $os.getenv('EDMS_ROOT') if set, else $os.getwd(). Tests set EDMS_ROOT to their temporary folder.",
   "Every app file is an IIFE as in v1: (function (g) { 'use strict'; var EDMS = g.EDMS = g.EDMS || {}; ... })(typeof window !== 'undefined' ? window : globalThis);",
@@ -87,7 +87,7 @@
  ],
  "fileStructure": {
   "portable-edms2/start-edms.cmd": "Starts the server on port 8090 from the folder it lives in.",
-  "portable-edms2/tools/get-pocketbase.ps1": "Downloads PocketBase v0.40.6, checks SHA-256, unzips pocketbase.exe into bin/.",
+  "portable-edms2/tools/get-pocketbase.ps1": "Downloads PocketBase v0.43.0 (or copies it with -From), checks the exe's SHA-256, puts pocketbase.exe into bin/.",
   "portable-edms2/pb_migrations/1765100000_edms2_init.js": "Collections, indexes, closed API rules, users auth fields and PIN rule.",
   "portable-edms2/pb_hooks/edms.pb.js": "Registers all routes, hooks and the cron; each handler requires its lib file.",
   "portable-edms2/pb_hooks/lib/core.js": "require()s the core files in order and returns globalThis.EDMS.",
@@ -136,7 +136,7 @@
   {
    "id": "WP0",
    "title": "Server foundation: restructure, test harness, collections, seed users, PIN login",
-   "status": "pending",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [],
    "executionLog": [
@@ -146,14 +146,20 @@
     "Ruling: POST /api/edms/pin also returns {token}: changing the PIN invalidates the old token in PocketBase, so the browser needs the new one. Cost if wrong: none (an extra field).",
     "Ruling: route errors are {code, message} with the HTTP status (auth.fail/auth.send in pb_hooks/lib/auth.js); errors from PocketBase's own auth-with-password route keep PocketBase's {status, message, data} form. Both carry .message, which is what the browser shows.",
     "Ruling: tests/server-harness.test.js adds a third test: the harness's superuser exists before serve and the server output never contains the installer link (pbinstal).",
-    "Status at pause: all T0.1-T0.3 files written (get-pocketbase.ps1, start-edms.cmd, placeholder index.html, README stub, .gitignore, load.js, make-sample.js, tests/helpers/server.js, server-harness and server-auth tests, pb_hooks/edms.pb.js and lib/{paths,core,auth,activity}.js, the migration). git mv into pb_public is staged. NOT yet done: the git rm of the 'delete' list, downloading PocketBase, any test run, any commit. Shell commands that change files were blocked: the auto-mode safety check returned no verdict, repeatedly."
+    "Status at pause (superseded by the entries below): files written, git mv staged; the git rm, the PocketBase download, test runs and commits were blocked because the auto-mode safety check returned no verdict.",
+    "Ruling: PocketBase v0.43.0, not v0.40.6. The user supplied a 0.43.0 download; releases after 0.41 come from ganigeorgiev.com, which this PC could not reach. get-pocketbase.ps1 pins the exe's SHA-256 (9d41102da6dd90d6142582aa25a025e0b2a5452442254f48c7daf87de62c52a4) rather than the zip's, and takes -From <folder or exe> to copy a local download. Behaviour that matters here: 0.42 answers 401 to an unknown or expired token on every route. Cost if wrong: re-pin to another version and rerun the server tests.",
+    "Ruling: seeding (settings, meta, 12 users) runs in migration 1765100001_edms2_seed.js, which require()s pb_hooks/lib/auth.js, not in onBootstrap. Why: onBootstrap runs before app migrations even on serve (so the collections do not exist yet), and 'superuser upsert' failed with 'sql: no rows in result set' while it was there. JSVM has no onServe. Cost if wrong: none seen; a migration runs once per database, which is what seeding wants.",
+    "Ruling: no watched RED for T0.2/T0.3. The tests were written with the code; instead each was checked by mutation (seeding removed, the 0000 rule disabled, the ping route renamed): each mutation made the suite fail. Cost if wrong: a test that never fails for a reason not mutated.",
+    "Ruling: tests/helpers/server.js stops every server still open in a module-level after() hook. Why: a failed assertion before stop() left pocketbase.exe running and node waiting for it forever (seen in the mutation run). Cost if wrong: none.",
+    "Commits: the user committed the work as fdc3efb ('portable-emds2 first stage') and acdb0a7 ('edms2 cleanup') while the mutation run was in progress, so pb_hooks/edms.pb.js went in mutated (route 'pong', the 0000 rule disabled, a byte-order mark). The follow-up commit restores it, adds the after() cleanup and this log. T0.1-T0.3 therefore have no separate commits.",
+    "Verified: full suite with EDMS_REQUIRE_SERVER=1: 128 tests, 128 pass (115 v1 unit tests + 13 server tests), no pocketbase.exe left running. get-pocketbase.ps1 -From the local 0.43.0 folder prints 'pocketbase.exe version 0.43.0'; a second run does nothing. start-edms.cmd run twice in a temporary copy (port swapped to 127.0.0.1:18090 to avoid a firewall prompt): the first run asks once for e-mail and password, creates the superuser, writes the marker and serves the placeholder page with 12 login names; the second run goes straight to serve; no installer link in either output."
    ],
    "goal": "PocketBase runs from portable-edms2 with all collections, the 13 seeded users and PIN login; server tests run it on a temporary folder.",
    "tasks": [
     {
      "id": "T0.1",
      "title": "Restructure the v1 copy for v2 and add the PocketBase tooling",
-     "status": "pending",
+     "status": "done",
      "files": {
       "move": [
        "portable-edms2/index.html -> portable-edms2/pb_public/index.html",
@@ -227,7 +233,7 @@
     {
      "id": "T0.2",
      "title": "Server test harness",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "portable-edms2/tests/helpers/server.js",
@@ -284,7 +290,7 @@
     {
      "id": "T0.3",
      "title": "Collections, seeded settings and users, PIN login and logging",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "portable-edms2/pb_migrations/1765100000_edms2_init.js",

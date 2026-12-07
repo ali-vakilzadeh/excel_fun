@@ -6,7 +6,7 @@ const os = require("node:os");
 const net = require("node:net");
 const path = require("node:path");
 const { spawn, execFile } = require("node:child_process");
-const { test } = require("node:test");
+const { test, after } = require("node:test");
 
 const BASE = path.join(__dirname, "..", "..");
 const EXE = path.join(BASE, "bin", "pocketbase.exe");
@@ -17,8 +17,12 @@ const SU_EMAIL = "admin@edms.test";
 const SU_PASS = "Test12345!";
 const START_TIMEOUT_MS = 10000;
 
+// Every child still running, and every server not yet stopped. A test that fails before its
+// stop() would otherwise leave pocketbase.exe running and the test process waiting for it.
 const running = new Set();
+const open = new Set();
 process.on("exit", () => { for (const c of running) { try { c.kill(); } catch (_) { /* gone */ } } });
+after(async () => { await Promise.all(Array.from(open).map((s) => s.stop())); });
 
 function hasExe() { return fs.existsSync(EXE); }
 
@@ -140,10 +144,12 @@ async function startServer(opts) {
     // Stops and starts the server on the same data folder (for "survives a restart" tests).
     async restart() { await halt(); await launch(); },
     async stop() {
+      open.delete(s);
       await halt();
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   };
+  open.add(s);
   await launch();
   return s;
 }

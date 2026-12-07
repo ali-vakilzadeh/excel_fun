@@ -8,8 +8,9 @@ man-hour weighted MDL progress, an activity log and daily data snapshots. The de
 `docs/superpowers/plans/2026-12-07-portable-edms2.json` (both at the repository root).
 This README is rewritten in full when the build is finished.
 
-For now: run `powershell -File tools/get-pocketbase.ps1` once to download PocketBase into `bin/`,
-then double-click `start-edms.cmd`. The first start asks for an e-mail and password for the
+For now: run `powershell -File tools/get-pocketbase.ps1` once to download PocketBase 0.43.0 into
+`bin/` (or add `-From <folder>` to copy an already downloaded `pocketbase.exe`; either way its
+checksum is checked), then double-click `start-edms.cmd`. The first start asks for an e-mail and password for the
 PocketBase maintenance account (the superuser for `http://<host>:8090/_/`); keep them with the
 sys admin.
 
