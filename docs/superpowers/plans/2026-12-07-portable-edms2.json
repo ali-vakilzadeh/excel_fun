@@ -614,7 +614,8 @@
     "Final review: self-review (no fresh reviewer requested for WP2), against the T2.2 interfaces and the spec: forwardToReviewers, forwardComments, decideAddition, addDocument, markAsBuilt, importMdl, record.*, v1.*, settings.*, admin.* and the importer changes read line by line; disabled reviewers are refused by actions.sendToReviewers (REVIEWER_DISABLED). No Critical or Important finding.",
     "Final: minor (deferred): record.update lets the DCC set documents.originatorId to any existing party (only the model's ref check), while addDocument and decideAddition require a vendor party or the review agent.",
     "Final: minor (deferred): an importMdl that adds custom fields changes settings inside the batch; model.batch rolls back appends only, so a failure inside apply after preview passed (not reachable today) would leave the new fields.",
-    "2026-12-07 WP2 done: 0ebc371. Suite 229/229 (also with EDMS_REQUIRE_SERVER=1)."
+    "2026-12-07 WP2 done: 0ebc371. Suite 229/229 (also with EDMS_REQUIRE_SERVER=1).",
+    "WP2 close check (advisor): the T2.3 sort-by-id compare was checked against record order: status.of on the fixture db and on a copy with every collection reversed gives the same state, ball, reviewers and latest revision (also for a same-day forward and return); only lastEvent differs when two records of one document share a date (ties follow array order). Note for the hooks WP: load records in created order so lastEvent ties match the in-memory db. Man-hours: model.add/update already refuse a string or a negative number (NaN and Infinity cannot arrive through JSON), so no fix was needed."
    ],
    "goal": "Every v2 write is a named op with its role check, forced fields and state checks, runnable on any db in Node.",
    "tasks": [
