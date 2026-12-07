@@ -578,18 +578,28 @@
   {
    "id": "WP2",
    "title": "The op registry (pure, Node-tested)",
-   "status": "pending",
+   "status": "in_progress",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP1"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-07 started (native, on main, same session as WP1). Ledger: this executionLog.",
+    "T2.1 done: feat(edms2): op registry with originator and reviewer ops (new core/ops.js, tests/ops.test.js). RED watched (ops.js missing). Mutations caught: submit taking args.date, submit without the ownership check, returnComments without the pending check, returnComments without the latest-revision check.",
+    "T2.1: Ruling: returnComments may omit the comment sheet file when the result's approves flag is true (AP by default), not only for the literal code AP; AN, RJ and CM need a file. Cost if wrong: a custom approving code also skips the sheet.",
+    "T2.1: Ruling: returnComments requires the revision to be the document's latest (status pending describes the latest revision); a reviewer can no longer answer a superseded revision it was sent but never answered. Found by a test added after a surviving mutation. Cost if wrong: a late return on an old revision must go through the DCC's v1.receiveFromReviewer.",
+    "T2.1: Ruling: submit refuses a closed document whose re-issue is already waiting (with the controller or under review), not only the open WITH_CTRL and UNDER_REVIEW states. Cost if wrong: none; a vendor would otherwise stack re-issues.",
+    "T2.1: Ruling: ops accept a file only in its stored form {path, name, size} (BAD_FILE otherwise); revision files are set by model.update after the v1 action, and cover, reply and comment sheet files are stored as the path string the v1 records use. Cost if wrong: the route must store uploads before run, as sharedInterfaces.opsRun says.",
+    "T2.1: Ruling: a submitted reply sheet may only answer comment sheets of the same document that were forwarded to the originator (forwardedTrId set), else BAD_REF; reply numbers always come from numbering. Cost if wrong: a vendor cannot answer a CRS the DCC forwarded by v1 action without forwardComments (v1 forwardToOriginator does not set forwardedTrId).",
+    "T2.1: Ruling: requestAddition validates docNo and title (REQUIRED), manHours a number of 0 or more (BAD_VALUE) and refuses a docNo already in the register (DUPLICATE); it copies only the six listed fields. Cost if wrong: a stricter form than the brief names.",
+    "T2.1: Ruling: ops.run wraps each op in model.batch, so a refused op adds nothing (the test compares the whole db); every error gets a status from its code (FORBIDDEN 403, NOT_FOUND 404, BAD_STATE/CONFLICT/MDL_DONE 409, else 400)."
+   ],
    "goal": "Every v2 write is a named op with its role check, forced fields and state checks, runnable on any db in Node.",
    "tasks": [
     {
      "id": "T2.1",
      "title": "Op registry, originator and reviewer ops",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/core/ops.js",
