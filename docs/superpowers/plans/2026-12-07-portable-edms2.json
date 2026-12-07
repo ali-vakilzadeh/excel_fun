@@ -607,7 +607,10 @@
     "T2.2: Ruling: record.update requires base (REQUIRED) and refuses with CONFLICT when any field of base differs from the stored record; id patches are refused; record.update and record.remove accept only documents, revisions, transmittals, commentSheets and replySheets (BAD_VALUE otherwise). Cost if wrong: addition requests and parties are edited only through their own ops.",
     "T2.2: Ruling: admin.setProgress merges into the stored map; keys must be NOT_ISSUED, AB_FB, an issue purpose or a final status (BAD_CODE), values whole numbers 0..100 (BAD_VALUE); nothing changes on error. admin.setProjectName trims, refuses blank (REQUIRED) and more than 120 characters (BAD_VALUE). Cost if wrong: none expected.",
     "T2.2: Ruling: model.setNumbering(db, key, pattern) is new: key must exist (BAD_KEY), the pattern needs exactly one {0..0} counter (BAD_PATTERN). Cost if wrong: none expected.",
-    "T2.2 note for a later WP: the PocketBase hooks' core.js must load io/import.js before ops.js (importMdl uses EDMS.importer)."
+    "T2.2 note for a later WP: the PocketBase hooks' core.js must load io/import.js before ops.js (importMdl uses EDMS.importer).",
+    "T2.3 done: test(edms2): every op persists exactly through the journal (new tests/ops-journal.test.js, the ops fixture moved to tests/helpers/ops-fixture.js). 36 cases cover all 29 op names (a test fails if a name has no case or a case names no op); each case must change the db. Suite 229/229, also with EDMS_REQUIRE_SERVER=1.",
+    "T2.3: Ruling: the round trip passed on its first run (the brief expected RED): T2.1 and T2.2 already route every record write through model.add/update/remove. The test was proved by four seeded holes, each caught then reverted: forwardComments setting forwardedTrId by direct assignment, revisions not journaled, revisions missing from docIdsOf, a top-level db field written outside the store. No journal fix was needed. Cost if wrong: none; a later op that writes around the model fails this test.",
+    "T2.3: Ruling: beyond the brief, each case also checks that every document whose status.of result changed (or that is new) is in journal docIds (or docIds is 'all'), since the server refreshes documents.lastState from docIds; records are compared sorted by id because the store has no order. Cost if wrong: none."
    ],
    "goal": "Every v2 write is a named op with its role check, forced fields and state checks, runnable on any db in Node.",
    "tasks": [
@@ -730,7 +733,7 @@
     {
      "id": "T2.3",
      "title": "Journal round trip for every op",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "tests/ops-journal.test.js"
