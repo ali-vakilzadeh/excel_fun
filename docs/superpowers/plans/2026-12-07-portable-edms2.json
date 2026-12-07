@@ -1022,7 +1022,7 @@
   {
    "id": "WP4",
    "title": "Browser foundation: HTTP client, controller, login, DCC parity with v1 screens",
-   "status": "in_progress",
+   "status": "done",
    "sessionBudget": "full session (the largest UI package; split T4.3 into WP4b if the session runs short)",
    "dependsOn": [
     "WP3"
@@ -1055,7 +1055,12 @@
     "T4.3 Ruling: without Chrome the e2e test is skipped, and fails instead only with EDMS_REQUIRE_CHROME=1 (EDMS_REQUIRE_SERVER is about the downloaded pocketbase.exe; Chrome is a machine install) — cost if wrong: a machine without Chrome passes the exit line without the e2e run.",
     "T4.3 Ruling: Chrome runs at 1400x900 — under 900 px wide the document panel is a fixed overlay by design and covers the tab bar until closed — cost if wrong: the narrow layout is not covered by the e2e test.",
     "T4.3 Ruling: the changes are checked after one reload at the end, not one reload per change; each is first seen on the superuser API — cost if wrong: none (all six are asserted after the reload).",
-    "T4.3 Ruling: consoleErrors collects uncaught exceptions, console.error/assert, every Log error entry (network included) and any JS dialog, with no allowlist; none appeared (no favicon 404 from PocketBase) — cost if wrong: a later harmless network error fails the test and needs a named allowlist entry."
+    "T4.3 Ruling: consoleErrors collects uncaught exceptions, console.error/assert, every Log error entry (network included) and any JS dialog, with no allowlist; none appeared (no favicon 404 from PocketBase) — cost if wrong: a later harmless network error fails the test and needs a named allowlist entry.",
+    "Final review: self-review (no subagent tool; the session's rules forbid spawning agents unasked) of 54e4242^..HEAD against reviewFocus RF5 (owner T4.1) and the WP4 goal. Login is one prompt at a time, the token lives in localStorage and a 401 forgets it; ops are copied before the local run; refusals reload the db through the form gate; no backslash or control character in app sources. One finding below.",
+    "Final: fixed an op whose POST got 401 after its form had closed (the v1 forms close as soon as the local run succeeds): after the new login the reload removed the change without a word — now 'Not saved: You were logged out before this change reached the server...' is shown after the reload — test 'RF5: op gets 401 after its form closed' RED->GREEN, suite 286/286.",
+    "Final: Ruling: RF5's 'the form stays open with its content' holds for send() (T5.3's vendor forms) and for an op refused while a form is still open, but not for the DCC's v1 entry forms, which close when the local run succeeds and before the server answers — the user is told 'Not saved' after logging in again and enters the change again — cost if wrong: on an expired session the DCC re-types one transmittal; keeping the form open until the server answers would mean making every v1 form wait on saved.",
+    "Final: minor (deferred): the e2e run covers a 1400x900 window only; under 900 px the document panel overlays the tab bar until it is closed (by design, not tested).",
+    "WP4 exit: suite 286/286 with EDMS_REQUIRE_SERVER=1, 0 skipped; person-free CDP run automated in tests/e2e-dcc.test.js (headless Chrome against the real server: dcc1 and viewer, as in v1's tests/e2e.test.js); no pocketbase.exe or Chrome left running. User-facing rulings appended to WP8's executionLog. WP4 done 2026-12-07."
    ],
    "goal": "Users log in at http://<host>:8090; the DCC can do everything v1's editor could, through the server; other roles read.",
    "tasks": [
@@ -1729,6 +1734,11 @@
     "Uploads (WP3): file names are made safe: characters other than letters, digits, space . _ ( ) - become '_'; names longer than 120 characters are shortened; Windows device names (CON, LPT1...) and names starting with a dot get a leading '_'; a name already used in the same folder gets ' (2)', ' (3)'... Files are stored as dcc-files/<party code>/<document no>/<rev>/<name>; comment sheets and reply sheets in the same folder starting with their number ('CRS-0001 comments.pdf'); transmittal cover files under dcc-files/transmittals/<TR number>/.",
     "Opening files (WP3): a file opens through a link valid for 3 minutes (after that: 'Please log in again' - reopen it from the app). A vendor opens only files of its own documents, and a comment sheet only after the controller forwarded it; other roles open any file linked from a record. Files placed in dcc-files by hand and not linked from a record cannot be opened from the app.",
     "Host admin (WP3): never edit or move files inside dcc-files by hand; the folder .incoming holds uploads in progress and is emptied after each upload; files left there after a crash or power cut are harmless and can be deleted while the server is stopped.",
+    "Logging in (WP4): open http://<host>:8090, choose your name and type your 4-digit PIN. The first login uses the starting PIN 0000 and asks for a PIN of your own (not 0000) before anything else; 'Change PIN' in the header changes it later. 'Log out' is in the header. The browser remembers the last name chosen.",
+    "While you work (WP4): the header shows who you are and your role. When someone else saves a change while you have a form open, 'New changes – Reload' appears; your form is not replaced under you, so finish or cancel it, then press it. If you were logged out before a change reached the server, the app asks you to log in again and then says 'Not saved': enter that change again.",
+    "Files (WP4): a file path relative to the project's file store opens in a new browser tab; a web address opens directly. Windows paths (C:..., \\server..., file:) are shown as text, because browsers do not open them from a web page: open those from Windows Explorer.",
+    "Saved views (WP4): saved register views belong to each person in that browser; another PC or browser does not see them. Views saved in v1's shared settings are not carried over.",
+    "Document controller (WP4): the Import tab is offered only until the MDL has been imported once; after that documents are added one by one ('New document'). Parties cannot be deleted from Settings, and there is no full-database download: CSV exports remain, and backups are the sys admin's job on the host.",
     "Open question for the owner, to settle before T8.1: a vendor can see that a reviewer's transmittal carrying its document came in (not its result) before the controller forwards the comments (WP1 deferred minor)."
    ],
    "goal": "Ready for daily use on the host PC.",
