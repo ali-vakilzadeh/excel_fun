@@ -141,8 +141,9 @@ async function startServer(opts) {
       return parse(await fetch(url + p, { method: "POST", headers, body: fd }));
     },
     output: () => out,
-    // Stops and starts the server on the same data folder (for "survives a restart" tests).
-    async restart() { await halt(); await launch(); },
+    // Stops and starts the server on the same data folder (for "survives a restart" tests);
+    // between(pbDataDir), if given, runs while the server is stopped.
+    async restart(between) { await halt(); if (between) await between(pbData); await launch(); },
     async stop() {
       open.delete(s);
       await halt();

@@ -8,6 +8,9 @@ function now() {
     pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
 }
 
+// The host's local date 'YYYY-MM-DD': the server's 'today' for ops and status.
+function today() { return now().slice(0, 10); }
+
 // row: {username, role, action, coll?, key?, docNo?, summary, details?}. Use the transaction's app inside a transaction.
 function log(app, row) {
   const rec = new Record(app.findCollectionByNameOrId("activity"));
@@ -24,4 +27,23 @@ function log(app, row) {
   return rec;
 }
 
-module.exports = { log: log, now: now };
+const COLS = ["id", "at", "username", "role", "action", "coll", "key", "docNo", "summary", "details"];
+const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+// Many rows at once, as multi-row INSERTs of 100: for the status rows of an op that moves every
+// document (a settings change on a big project), where one app.save per row costs seconds.
+function logMany(app, rows) {
+  const at = now();
+  for (let i = 0; i < rows.length; i += 100) {
+    const params = {};
+    const values = rows.slice(i, i + 100).map((row, j) => {
+      const v = [$security.randomStringWithAlphabet(15, ID_CHARS), row.at || at, row.username || "", row.role || "",
+        row.action, row.coll || "", row.key || "", row.docNo || "", String(row.summary || "").slice(0, 2000),
+        row.details === undefined ? null : JSON.stringify(row.details)];
+      return "(" + v.map((x, k) => { const n = "p" + j + "_" + k; params[n] = x; return "{:" + n + "}"; }).join(", ") + ")";
+    });
+    app.db().newQuery("INSERT INTO activity (" + COLS.map((c) => "[[" + c + "]]").join(", ") + ") VALUES " + values.join(", ")).bind(params).execute();
+  }
+}
+
+module.exports = { log: log, logMany: logMany, now: now, today: today };

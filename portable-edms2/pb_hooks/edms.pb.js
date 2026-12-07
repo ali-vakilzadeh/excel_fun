@@ -78,3 +78,17 @@ routerAdd("POST", "/api/edms/logout", (e) => {
     return auth.send(e, err);
   }
 });
+
+// Every write: a named op, role-checked, run and persisted in one transaction.
+routerAdd("POST", "/api/edms/op", (e) => require(`${__hooks}/lib/ops-route.js`).handle(e));
+
+// The data version, for dashboards polling for changes.
+routerAdd("GET", "/api/edms/version", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    auth.currentUser(e);
+    return e.json(200, { version: require(`${__hooks}/lib/store.js`).version(e.app) });
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
