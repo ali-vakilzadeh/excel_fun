@@ -65,7 +65,9 @@
     REVIEWERS.forEach(function (x) {
       st[x] = { result: null, resultOrder: -1, resultDate: null, resultRev: null, maxAnswered: -1, maxSent: -1, sends: [] };
     });
-    var R = ctx.enabled;
+    // A reviewer never reviews its own party's documents: it counts as not enabled for this one.
+    var own = doc.originatorId ? ctx.partyToReviewer[doc.originatorId] : undefined;
+    var R = own ? ctx.enabled.filter(function (x) { return x !== own; }) : ctx.enabled;
     function allApprove() {
       return R.length > 0 && R.every(function (x) { return st[x].result !== null && ctx.approves(st[x].result); });
     }
@@ -98,7 +100,7 @@
 
     var reviewers = {};
     REVIEWERS.forEach(function (x) {
-      var s = st[x], pending = isPending(x), sentDate = null, sentTrNumber = null;
+      var s = st[x], pending = x !== own && isPending(x), sentDate = null, sentTrNumber = null;
       if (pending) {
         s.sends.forEach(function (e) {
           if (e.order <= s.maxAnswered) return;

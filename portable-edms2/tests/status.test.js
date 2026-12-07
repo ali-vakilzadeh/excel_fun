@@ -266,3 +266,62 @@ test("answer recorded without an outgoing TR counts as sent (history back-fill)"
   expectState(w.st("2026-11-11"), "WITH_CTRL", "Controller");
   assert.ok(revB);
 });
+
+// ---- v2 (WP1 T1.2): reviewers never review their own documents; Commented ------------------
+function agentDoc() {
+  const E = load(FILES);
+  const M = E.model, A = E.actions;
+  const db = M.createEmptyDb("P");
+  const doc = M.add(db, "documents", { docNo: "AG-001", targetFinal: "AFC", originatorId: "p_A", createdAt: "2026-10-01" });
+  const rev = A.receiveFromOriginator(db, { date: "2026-10-02", fromId: "p_A", items: [{ docId: doc.id, rev: "A", purpose: "IFR" }] }).revisions[0];
+  return { E, M, A, db, doc, rev, st: (asOf) => E.status.of(db, doc.id, asOf) };
+}
+
+test("own document: an agent-originated document is reviewed by B only and closes on B's approval", () => {
+  const t = agentDoc();
+  t.A.sendToReviewers(t.db, { reviewers: ["B"], date: "2026-10-03", items: [{ docId: t.doc.id, revId: t.rev.id }] });
+  expectState(t.st("2026-10-04"), "UNDER_REVIEW", "B", "Under review");
+  t.A.receiveFromReviewer(t.db, { reviewer: "B", date: "2026-10-05", items: [{ docId: t.doc.id, revId: t.rev.id, result: "AP" }] });
+  const s = t.st("2026-10-06");
+  expectState(s, "CLOSED", "", "Closed – AFC");
+  assert.equal(s.reviewers.A.enabled, false);
+  assert.equal(s.reviewers.B.enabled, true);
+});
+
+test("own document: sent to A by mistake, A is not pending and does not hold the ball", () => {
+  const t = agentDoc();
+  t.A.sendToReviewers(t.db, { reviewers: ["A", "B"], date: "2026-10-03", items: [{ docId: t.doc.id, revId: t.rev.id }] });
+  let s = t.st("2026-10-04");
+  expectState(s, "UNDER_REVIEW", "B", "Under review");
+  assert.equal(s.reviewers.A.pending, false);
+  assert.equal(s.reviewers.A.sentDate, null);
+  t.A.receiveFromReviewer(t.db, { reviewer: "B", date: "2026-10-05", items: [{ docId: t.doc.id, revId: t.rev.id, result: "AP" }] });
+  s = t.st("2026-10-06");
+  expectState(s, "CLOSED", "", "Closed – AFC");
+  assert.deepStrictEqual(plain(t.E.status.all(t.db, "2026-10-06")[t.doc.id]), plain(s));
+});
+
+test("own document: with B switched off nobody may review it, so it stays with the controller", () => {
+  const t = agentDoc();
+  t.M.setReviewerEnabled(t.db, "B", false);
+  const s = t.st("2026-10-04");
+  expectState(s, "WITH_CTRL", "Controller", "With controller");
+  assert.equal(s.closed, false);
+});
+
+test("a vendor document still needs both reviewers", () => {
+  const w = world("AFC");
+  const r = w.recv("A", "2026-11-01");
+  w.send(["A", "B"], r, "2026-11-02");
+  w.ret("B", r, "AP", "2026-11-03");
+  expectState(w.st("2026-11-04"), "UNDER_REVIEW", "A");
+});
+
+test("Commented (CM) does not approve: REVISE, 'Revise – CM', ball Originator", () => {
+  const w = world("AFC");
+  const r = w.recv("A", "2026-11-01");
+  w.send(["A", "B"], r, "2026-11-02");
+  w.ret("A", r, "CM", "2026-11-03");
+  w.ret("B", r, "AP", "2026-11-03");
+  expectState(w.st("2026-11-04"), "REVISE", "Originator", "Revise – CM");
+});
