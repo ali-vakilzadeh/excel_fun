@@ -134,7 +134,7 @@ Seeded at first start (user names and display names can be changed by the sys ad
 | MDL upload (once) | — | W | — | — | — | — |
 | Lists, custom fields, numbering, reviewers on/off | — | W | — | — | — | — |
 | Project name, users/PINs, status → % map | W | R | — | — | — | — |
-| Activity log | R | R | status entries, own docs | status entries | status entries | status entries |
+| Activity log | R | R | — | status entries | status entries | status entries |
 | Snapshots: restore | W | — | — | — | — | — |
 | Register, export (within what they can read) | yes | yes | yes | yes | yes | yes |
 
@@ -241,6 +241,13 @@ The sys admin is the only one who can rename the project.
 | AB-FB (As-Built – Final Book) | 100 |
 
   Any other code in the lists defaults to 0 until the sys admin sets it.
+
+  **Proposed rule (to confirm with the user, §17 question 2):**
+  - A revision issued with purpose AFC/AFD/AFP earns that stage's % only once the
+    document is closed. Until then it counts as IFA.
+  - Purpose IFI earns 100% only when the document's target is IFI. An IFI-purpose
+    revision of an AFC/AFD/AFP-target document counts at the previous stage.
+  - Without this rule, an unapproved AFC issue would already show 90%.
 - **Document progress** = man-hours × % of its stage.
   **MDL progress** = Σ document progress ÷ Σ man-hours, for any filtered or grouped set
   and as of any date (v1's as-of replay).
@@ -321,7 +328,7 @@ not attached to requests *(builder's call)*.
 |---|---|
 | `.pdf` | starts with `%PDF-` |
 | `.dwg` | starts with `AC10` |
-| `.docx` `.xlsx` `.pptx` | a ZIP with `[Content_Types].xml` and no `vbaProject` entry |
+| `.docx` `.xlsx` `.pptx` | a ZIP with `[Content_Types].xml`, no `vbaProject` entry, no `macrosheets/` entry, and no macro-enabled content type (`macroEnabled`) declared |
 
 Everything else is refused:
 - macro-enabled formats (`.docm`, `.xlsm`, `.pptm`);
@@ -353,9 +360,10 @@ dcc-files/
 ## 12. Activity log
 
 Collection `activity`. Only server hooks create entries. No one can edit or delete them
-through the API. The sys admin and the DCC read all entries. Every other role reads only
-`status` entries, for documents it can read, so a vendor sees only its own *(needed for
-"Last status changes"; builder's call)*.
+through the API. The sys admin and the DCC read all entries. The review agent, client and viewer read only
+`status` entries (needed for "Last status changes"). **Vendors read none:** a `status`
+entry such as "→ Revise – RJ" is written when the reviewer returns the sheet, before the
+DCC forwards it, so it would leak the result early *(builder's call)*.
 
 Entry: `at`, `user`, `role`, `action`, `entity`, `entityId`, `docNo`, `summary`,
 `details` (JSON).
@@ -380,16 +388,26 @@ describe. The log is kept forever, and restores do not touch it.
 - A **snapshot** is a JSON file `snapshots/edms-YYYYMMDD.json`. It holds the project data
   only:
   - settings (incl. the progress map);
+  - parties;
   - documents, revisions, transmittals, comment sheets, reply sheets;
   - addition requests.
 
   It does not hold users, PINs, the activity log or files (the user ruled files out).
-- Taken by a cron hook every day at 23:00, and on server start when today has none (the
+- Taken by a `cronAdd` hook (checked: available in 0.40.6) every day at 23:00, and on server start when today has none (the
   host may be off at 23:00). The newest 7 dated files are kept.
 - **Restore** (sys admin): pick a snapshot, see its date and counts, then confirm. The
   server first writes a `snapshots/before-restore-YYYYMMDD-HHMMSS.json` (not counted in
   the 7; the newest 3 kept), so a restore can itself be undone. In one transaction, it
   replaces all project data with the snapshot's. Then it logs the restore.
+- **Not rolled back by a restore:**
+  - users and PINs;
+  - the activity log;
+  - numbering counters. After a restore each counter becomes the higher of its current
+    value and the highest number in the restored data, so a TR number already sent
+    out is never reused.
+- **Parties** are part of the snapshot (they are project data).
+- **Logging:** the restore writes one activity entry (snapshot name, counts before and
+  after). It must not trigger the per-record create/update/delete logging.
 - Everything entered after the snapshot's date is lost, and users are told so before
   they confirm. Files uploaded since stay in `dcc-files/` unlinked (no link validation).
 - **Disaster recovery** (disk failure) is separate: copy the whole host folder to another
@@ -414,9 +432,28 @@ v1's records become collections with the same fields. Ids stay strings.
 | `activity` | §12 |
 | `counters` | per numbering series; incremented inside the route's transaction |
 
-- **Read rules** (PocketBase list/view rules): vendors are filtered by `originatorId =
-  @request.auth.party`, or `partyIds ?= @request.auth.party` for transmittals. Other
-  roles read all. Comment sheets also need `forwardedTrId != ""` for vendors.
+- **Read path:** the browser does not read collections one by one. It calls
+  `GET /api/edms/db`, a server route that builds the caller's v1-shaped `db`.
+  - DCC, sys admin, review agent, client and viewer get everything.
+  - **A vendor** gets:
+    - only their own documents and revisions;
+    - every transmittal that carries one of their documents, with `items` trimmed to
+      their documents, and with no `file`, `notes` or other party's ids unless the
+      transmittal is addressed to or from them;
+    - comment sheets for their documents only once forwarded;
+    - their reply sheets and addition requests.
+
+  This is needed because one TR-OUT to the reviewers carries several vendors'
+  documents, and record-level rules cannot cut inside `items`. Checked on 2026-12-07
+  with the sample data: hiding the TR-OUTs from a vendor turned VD-BV-1002 from
+  "Under review" into "With controller".
+- **The generic list/view API is closed to vendors** for every EDMS collection. Other
+  roles may keep read access for realtime updates.
+- **Acceptance test:**
+  - vendor1's `/api/edms/db` payload contains no docNo, party id, file path or comment
+    sheet belonging to vendor2;
+  - a vendor1 document forwarded to reviewers shows "Under review", with the same ball
+    and days as the DCC sees.
 - **Write rules:** none. Create, update and delete through the generic API are closed to
   all app roles. All writes go through `/api/edms/*` routes (`submit`, `forward`,
   `returnComments`, `forwardComments`, `additionRequest`, `decideAddition`, `docEdit`,
@@ -475,6 +512,8 @@ skipped when the program is missing (as v1 skips the Chrome tests).
 1. **Existing v1 data:** should v2 be able to import a v1 `data.js` at setup (a project
    already running in v1 moves over with its history), or does v2 always start from an
    MDL CSV? The current design says MDL only.
+2. **Progress rule** in §8: AFC/AFD/AFP count only once approved (until then as IFA),
+   and IFI counts 100% only for IFI-target documents.
 
 ## 18. Left to the builder
 
