@@ -793,7 +793,7 @@
   {
    "id": "WP3",
    "title": "Server data path: op route with transaction and logging, scoped read, files",
-   "status": "in_progress",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP2"
@@ -817,7 +817,21 @@
     "T3.2 perf (EDMS_PERF=1, 10,000 documents): GET /api/edms/db for the DCC first took 7.2 s (27 MB parsed, copied and converted in the JS VM) against the 3 s budget; with the SQL-built text 0.97 s. vendor1 (2,001 documents, 3.3 MB): 1.7 s. Same run: addDocument 1.2 s, v1.receiveFromOriginator 1.2 s, forwardToReviewers 1.3 s, setReviewerEnabled 3.8 s.",
     "T3.2 Ruling: for every role but vendors, /api/edms/db sends the records as stored, without running model.migrate on them, whenever meta.schemaVersion is the app's SCHEMA_VERSION (otherwise the slow path migrates) — the 3 s budget; every write path stores records from a migrated db, and a test checks the payload equals the store migrated in node — cost if wrong: a write path that stores an unmigrated record (a future restore) shows it unmigrated to non-vendors; the restore WP must write migrated records.",
     "T3.2 Ruling: the vendor read loads outside a transaction (as the plan says) in separate statements; the version is read before and after the load and a mismatch reloads, at most 3 times — readers never block writers and still get one consistent state — cost if wrong: under a burst of more than 3 commits during one load, a vendor may get a state mixing two versions until the next refresh. Not covered by a test (needs a commit timed inside the load).",
-    "T3.2 Ruling: status-changes answers {rows: [{id, at, username, role, docNo, key, summary, details}]}; limit 1..200, anything else (missing, 0, text) gives 50, over 200 gives 200; roles sysadmin, dcc, agent, client and viewer — spec 12 — cost if wrong: a field rename in the viewer dashboard (WP5)."
+    "T3.2 Ruling: status-changes answers {rows: [{id, at, username, role, docNo, key, summary, details}]}; limit 1..200, anything else (missing, 0, text) gives 50, over 200 gives 200; roles sysadmin, dcc, agent, client and viewer — spec 12 — cost if wrong: a field rename in the viewer dashboard (WP5).",
+    "T3.3 done: multipart POST /api/edms/op (part 'op' = JSON {name, args}, files as {upload:'fN'} refs) for submit and returnComments; lib/files.js checks every file before writing any (type by extension + header: %PDF-, AC10, PK zip with [Content_Types].xml; macros refused; size 1 byte..settings.maxUploadMb), streams it to dcc-files/.incoming, and after the op gives each the final path <party>/<docNo>/<rev>/<name> (CRS/RPL sheets prefixed 'CRS-0001 '/'RPL-0001 ', covers under transmittals/<TR no>/) written into the records before persist; files are renamed into place last inside the transaction. POST /api/edms/file-token -> {token}; GET /api/edms/file?path&token serves linked files only. tests/server-files.test.js 9/9 (all 9 failed first with 404 'no operation'); suite 251/251 with EDMS_REQUIRE_SERVER=1. Mutations caught: vendor scope removed from the file route (2 tests fail), macrosheets check removed (1 fails).",
+    "T3.3 Ruling: the macro check looks for the zip entry names vbaProject and macrosheets/ (never compressed) and for 'macroEnabled' only where [Content_Types].xml is stored plain — in real files that part is deflated, so the entry names carry the check — cost if wrong: a macro file whose macros sit under another entry name passes; Office stores them under these names.",
+    "T3.3 Ruling: the test fixtures (pdf, dwg, docx, xlsx, pptx, macro docx/xlsx, exe) are generated inside the test with zlib, not committed under tests/fixtures/files/ — no binary blobs in the repo, every case visible in the test — cost if wrong: none.",
+    "T3.3 Ruling: Go's multipart parser strips directories from the file name, so '../up.pdf' arrives as 'up.pdf' (the plan expected '_x.pdf'-style escaping); the test asserts what arrives and that nothing lands outside dcc-files — cost if wrong: none (sanitize still handles any '/' or '\\' left).",
+    "T3.3 Ruling: upload ops refuse any {path} object in args, JSON or multipart (400 'Files must be sent as uploads...'), and non-upload ops refuse {upload} refs (400 BAD_FILE) — closes the RF1 hole of a forged path to another vendor's file; only submit and returnComments take files — cost if wrong: a later op that needs a file must be added to ops.needsUpload.",
+    "T3.3 Ruling: the file route serves only files linked from a record, for every role: a vendor only files linked in its scoped db (else 403 'You may not open this file'); others any linked file (one SQL EXISTS over the file fields), else 404; temp files under .incoming and folders are never served — cost if wrong: a vendor's file open loads its scoped db (about 1-2 s at 10,000 documents).",
+    "T3.3 Ruling: the stored file name is the final basename, so it includes any ' (2)' added for a name already taken; names are cut to 120 characters keeping the extension; Windows device names and a leading dot get a '_' prefix; characters outside A-Z a-z 0-9 space . _ ( ) - become '_' — cost if wrong: a name the user typed with accents shows with '_' (the spec asks only for safe names).",
+    "T3.3 Ruling: renames happen as the last step inside the transaction; a retried callback first undoes earlier moves; a failure before commit undoes them; temp files are always deleted. A crash after commit but during the renames is not possible (renames come before commit); a crash after the renames but before commit leaves unlinked files in the folder, which the file route never serves — cost if wrong: stray files in dcc-files after a power cut, harmless.",
+    "T3.3 Ruling: an uploaded part the op does not link to any record is refused (400) rather than stored unlinked — cost if wrong: none.",
+    "T3.3 Ruling: the op route's body limit is lifted to 2048 MB; settings.maxUploadMb (default 200) is checked per file — the 32 MB default refused the 40 MB test — cost if wrong: a request with many files up to the limit is held in temp files only.",
+    "T3.3 Ruling: OOXML files are read whole as text for the zip checks (size+1 bytes) — simple and exact — cost if wrong: a 200 MB DOCX takes about 200 MB of memory while it is checked.",
+    "T3.3 Ruling: the expired-token test sets users.fileToken.duration to 10 s through the superuser API and restores 180 — the default 180 s would make the test wait 3 minutes — cost if wrong: none. The test harness now starts PocketBase with --automigrate=false: that PATCH had written a stray migration into pb_migrations (deleted, never committed).",
+    "T3.3 note (test): a document goes back to the vendor only when every enabled reviewer has answered; the CRS/RPL test forwards to A and B and both return before the vendor's reply submit.",
+    "WP3 exit: suite 251/251 with EDMS_REQUIRE_SERVER=1; T3.1/T3.2 perf recorded above; no pocketbase.exe left running. WP3 done 2026-12-07."
    ],
    "goal": "The server is the only writer: ops run in one transaction, persist from the journal, log activity and status changes; vendors read only their scope; uploads are checked and copied.",
    "tasks": [
@@ -942,7 +956,7 @@
     {
      "id": "T3.3",
      "title": "Uploads: checks, dcc-files, multipart ops, file route",
-     "status": "in_progress",
+     "status": "done",
      "files": {
       "create": [
        "pb_hooks/lib/files.js",
@@ -1679,6 +1693,10 @@
     "DCC (forwarding): only the latest revision of a document that is with the controller can be forwarded, to each reviewer once; a reviewer not sent the revision can still get it after the other has answered; a re-issue of a closed document is forwarded like an open one. To resend to a reviewer, use the v1 Send to reviewers action. Forward comments makes one transmittal per originator and marks each comment sheet forwarded (never twice).",
     "DCC (documents): a new document's originator must be a vendor party or the review agent. Approving an addition request creates the document with the requesting party as originator and today's date; rejecting needs a reason; a request is decided once. Mark as built works only on a closed AFC, AFD or AFP document; clearing the mark works always; the as-built date cannot be set by editing the record. Editing a record someone else changed since you opened it is refused: reload and try again.",
     "Progress (manual): an IFI-target document counts 100% on its first IFI issue; a closed document without a target final status counts at its last issue purpose's percentage.",
+    "Uploads (WP3, all roles that submit or return comments): only PDF, DWG, DOCX, XLSX and PPTX are accepted, checked by content not only by extension ('<name> is not a real PDF'); files with macros are refused ('<name> contains macros'); empty files are refused; each file may be at most settings.maxUploadMb (200 MB by default, DCC settings). One bad file refuses the whole submission and nothing is saved.",
+    "Uploads (WP3): file names are made safe: characters other than letters, digits, space . _ ( ) - become '_'; names longer than 120 characters are shortened; Windows device names (CON, LPT1...) and names starting with a dot get a leading '_'; a name already used in the same folder gets ' (2)', ' (3)'... Files are stored as dcc-files/<party code>/<document no>/<rev>/<name>; comment sheets and reply sheets in the same folder starting with their number ('CRS-0001 comments.pdf'); transmittal cover files under dcc-files/transmittals/<TR number>/.",
+    "Opening files (WP3): a file opens through a link valid for 3 minutes (after that: 'Please log in again' - reopen it from the app). A vendor opens only files of its own documents, and a comment sheet only after the controller forwarded it; other roles open any file linked from a record. Files placed in dcc-files by hand and not linked from a record cannot be opened from the app.",
+    "Host admin (WP3): never edit or move files inside dcc-files by hand; the folder .incoming holds uploads in progress and is emptied automatically.",
     "Open question for the owner, to settle before T8.1: a vendor can see that a reviewer's transmittal carrying its document came in (not its result) before the controller forwards the comments (WP1 deferred minor)."
    ],
    "goal": "Ready for daily use on the host PC.",
