@@ -125,3 +125,42 @@ test("additions: the op takes the built args (a vendor's request is created pend
   const ar = E.ops.run(db, VENDOR1, "requestAddition", args, { today: "2026-02-10" });
   assert.deepStrictEqual(plain([ar.state, ar.partyId, ar.fields.docNo, ar.fields.manHours, ar.reason]), ["pending", "p_V1", "V1-NEW", 8, "Missing from the MDL"]);
 });
+
+const AGENT = { id: "u3", username: "agent1", role: "agent", partyId: "p_A" };
+const CLIENT = { id: "u4", username: "client1", role: "client", partyId: "p_B" };
+
+test("return: buildReturnArgs needs a result, and a comment sheet file unless the result approves", () => {
+  const { E, db, d1, d2 } = fixture();
+  const C = E.ui.compose, list = db.settings.lists.reviewResult;
+  const msg = (f) => { try { C.buildReturnArgs(f, list); return null; } catch (e) { return e.message; } };
+  const item = (o) => Object.assign({ docId: d2.id, docNo: "V1-002", revId: "r2", result: "CM", file: null, note: "" }, o);
+  assert.equal(msg({ items: [] }), "Add at least one document");
+  assert.equal(msg({ items: [item({ result: "" })] }), "Choose the result for V1-002");
+  assert.equal(msg({ items: [item({ result: "CM" })] }), "Add the comment sheet file for V1-002");
+  assert.equal(msg({ items: [item({ result: "RJ" })] }), "Add the comment sheet file for V1-002");
+  // AP approves: no file needed.
+  const ok = C.buildReturnArgs({ items: [item({ result: "AP", note: " fine " })], notes: "n" }, list);
+  assert.deepStrictEqual(plain(ok), { args: { items: [{ docId: d2.id, revId: "r2", result: "AP", file: null, note: "fine" }], file: null, notes: "n" }, files: {} });
+  // Uploads f1.. in document order, the cover last.
+  const a = pdf("a.pdf"), b = pdf("b.pdf"), cover = pdf("cover.pdf");
+  const out = C.buildReturnArgs({ items: [item({ file: a }), item({ docId: d1.id, docNo: "V1-001", revId: "r1", result: "AN", file: b })], cover }, list);
+  assert.deepStrictEqual(plain(out.args.items.map((x) => x.file)), [{ upload: "f1" }, { upload: "f2" }]);
+  assert.deepStrictEqual(plain(out.args.file), { upload: "f3" });
+  assert.deepStrictEqual(Object.keys(out.files), ["f1", "f2", "f3"]);
+  assert.equal(out.files.f3, cover);
+});
+
+test("return: the documents waiting for this reviewer (latest revision sent to it, no sheet yet); the op takes the built args", () => {
+  const { E, db, d2 } = fixture();
+  const C = E.ui.compose;
+  // d2 went to A only; d1 and d3 were answered; A-001 is not issued.
+  assert.deepStrictEqual(plain(C.reviewable(db, AGENT, "2026-02-10").map((r) => [r.docNo, r.rev, r.sentDate, r.days])), [["V1-002", "0", "2026-02-02", 8]]);
+  assert.deepStrictEqual(plain(C.reviewable(db, CLIENT, "2026-02-10")), []);
+  assert.deepStrictEqual(plain(C.reviewable(db, VENDOR1, "2026-02-10")), [], "a vendor reviews nothing");
+  const row = C.reviewable(db, AGENT, "2026-02-10")[0];
+  const built = C.buildReturnArgs({ items: [{ docId: row.docId, docNo: row.docNo, revId: row.revId, result: "AP", file: null, note: "ok" }] }, db.settings.lists.reviewResult);
+  const res = E.ops.run(db, AGENT, "returnComments", built.args, { today: "2026-02-10" });
+  assert.deepStrictEqual(plain([res.commentSheets.length, res.commentSheets[0].result, res.commentSheets[0].note]), [1, "AP", "ok"]);
+  assert.deepStrictEqual(plain(C.reviewable(db, AGENT, "2026-02-10")), [], "answered: no longer waiting");
+  assert.equal(E.status.of(db, d2.id, "2026-02-10").reviewers.A.result, "AP");
+});

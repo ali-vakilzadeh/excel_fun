@@ -1,8 +1,9 @@
 // My dashboard: the work lists of the logged-in user's role (spec 9). sections(db, user, asOf)
 // is pure (tested in Node); render draws one table per section. A row click opens the document
 // panel. Vendors (and the review agent for its own documents) compose a transmittal from the
-// ticked 'Ball in my court' rows and request additions. DOM is touched only inside functions,
-// so the file loads in Node.
+// ticked 'Ball in my court' rows and request additions; reviewers (agent and client) return
+// comments on the ticked documents waiting for them. DOM is touched only inside functions, so
+// the file loads in Node.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
@@ -67,11 +68,13 @@
     });
   }
 
-  // The user's party's incoming transmittals; state is the current state of each document, or
-  // 'Superseded by Rev X' when a later revision followed.
+  // The user's party's submissions: incoming transmittals that brought revisions (not the review
+  // agent's comment returns, which also come in from its party). State is the current state of
+  // each document, or 'Superseded by Rev X' when a later revision followed.
   function submissionRows(db, user, ix, statuses) {
-    var me = user && user.partyId;
-    return (db.transmittals || []).filter(function (t) { return me && t.direction === "in" && t.fromId === me; }).map(function (t) {
+    var me = user && user.partyId, brought = Object.create(null);
+    (db.revisions || []).forEach(function (r) { if (r.trInId) brought[r.trInId] = true; });
+    return (db.transmittals || []).filter(function (t) { return me && t.direction === "in" && t.fromId === me && brought[t.id]; }).map(function (t) {
       var labels = [];
       (t.items || []).forEach(function (it) {
         var st = statuses[it.docId], l;
@@ -113,8 +116,36 @@
     ];
   }
 
+  var RETURNED_MAX = 20;
+
+  // The sheets the user's reviewer slot returned, newest first, the last RETURNED_MAX.
+  function returnedRows(db, key, ix) {
+    return (db.commentSheets || []).filter(function (c) { return c.reviewer === key; }).map(function (c) {
+      var d = ix.docs[c.docId], r = ix.revs[c.revId], fwd = c.forwardedTrId ? ix.trs[c.forwardedTrId] : null;
+      return { id: c.id, number: c.number, docId: c.docId, docNo: d ? d.docNo : "", rev: r ? r.rev : "", result: c.result,
+        date: c.date, forwardedOn: fwd ? fwd.date : null, file: c.file || null };
+    }).sort(byNewest("date", "number")).slice(0, RETURNED_MAX);
+  }
+
+  // The two reviewer sections; none for a user not linked to a reviewer slot.
+  function reviewerSections(db, user, asOf, statuses) {
+    var key = EDMS.roles.reviewerKey(db, user);
+    if (!key) return [];
+    return [
+      section("review", "Ball in my court", ui.compose.reviewable(db, user, asOf, statuses)),
+      section("returned", "Recently returned", returnedRows(db, key, index(db)))
+    ];
+  }
+  function grouped(list, group) { list.forEach(function (s) { s.group = group; }); return list; }
+
   var BUILDERS = {
-    vendor: function (db, user, asOf) { return originatorSections(db, user, asOf, EDMS.status.all(db, asOf)); }
+    vendor: function (db, user, asOf) { return originatorSections(db, user, asOf, EDMS.status.all(db, asOf)); },
+    client: function (db, user, asOf) { return reviewerSections(db, user, asOf, EDMS.status.all(db, asOf)); },
+    // The review agent reviews, and originates documents of its own.
+    agent: function (db, user, asOf) {
+      var all = EDMS.status.all(db, asOf);
+      return grouped(reviewerSections(db, user, asOf, all), "My reviews").concat(grouped(originatorSections(db, user, asOf, all), "My own documents"));
+    }
   };
 
   // sections(db, user, asOf) -> [{id, title, count, rows, ...}]; [] for a role without a dashboard yet.
@@ -125,7 +156,8 @@
   function hasDashboard(user) { return !!(user && BUILDERS[user.role]); }
 
   // ---- UI -----------------------------------------------------------------------------------
-  var ticked = Object.create(null);
+  // Ticked rows per section ('ball' for compose, 'review' for return).
+  var ticked = { ball: Object.create(null), review: Object.create(null) };
 
   function st() { return EDMS.app.state; }
   function h() { return ui.h.apply(null, arguments); }
@@ -141,7 +173,20 @@
 
   function heading(s) {
     var n = s.id === "crs" && s.count ? s.count + ", " + s.newCount + " new" : String(s.count);
-    return h("h2", null, s.title + " ", h("span", { class: "dash-n", "data-count": s.count }, "(" + n + ")"));
+    return h(s.group ? "h3" : "h2", null, s.title + " ", h("span", { class: "dash-n", "data-count": s.count }, "(" + n + ")"));
+  }
+
+  // The tick box column of the 'ball' and 'review' tables; drops ticks of rows no longer listed.
+  function tickCell(set, r) {
+    return h("td", { class: "sel" }, h("input", { type: "checkbox", "aria-label": "Tick " + r.docNo, checked: !!set[r.docId], onchange: function (e) {
+      if (e.target.checked) set[r.docId] = true; else delete set[r.docId];
+    } }));
+  }
+  function pruneTicks(set, rows) {
+    Object.keys(set).forEach(function (id) { if (!rows.some(function (r) { return r.docId === id; })) delete set[id]; });
+  }
+  function docRow(r, cells) {
+    return h("tr", { class: "doc-row", "data-doc": r.docId, onclick: function (e) { if (!e.target.closest("td.sel") && !e.target.closest("a")) openDoc(r.docId); } }, cells);
   }
 
   function drawSection(s, user) {
@@ -150,14 +195,25 @@
     var wrap = h("div", { class: "dash-wrap" });
     box.appendChild(wrap);
     if (s.id === "ball") {
-      Object.keys(ticked).forEach(function (id) { if (!s.rows.some(function (r) { return r.docId === id; })) delete ticked[id]; });
+      pruneTicks(ticked.ball, s.rows);
       wrap.appendChild(table([{ label: "", cls: "sel" }, "Doc No", "Title", "State", "Since", "Days"], s.rows, function (r) {
-        return h("tr", { class: "doc-row", "data-doc": r.docId, onclick: function (e) { if (!e.target.closest("td.sel")) openDoc(r.docId); } },
-          h("td", { class: "sel" }, h("input", { type: "checkbox", "aria-label": "Tick " + r.docNo, checked: !!ticked[r.docId], onchange: function (e) {
-            if (e.target.checked) ticked[r.docId] = true; else delete ticked[r.docId];
-          } })),
+        return docRow(r, [tickCell(ticked.ball, r),
           h("td", null, r.docNo), h("td", null, r.title), h("td", null, chip(r.code, r.state)),
-          h("td", null, r.since || ""), h("td", { class: "num" }, r.days == null ? "" : String(r.days)));
+          h("td", null, r.since || ""), h("td", { class: "num" }, r.days == null ? "" : String(r.days))]);
+      }));
+    } else if (s.id === "review") {
+      pruneTicks(ticked.review, s.rows);
+      wrap.appendChild(table([{ label: "", cls: "sel" }, "Doc No", "Rev", "Title", "Originator", "Sent", "Days"], s.rows, function (r) {
+        return docRow(r, [tickCell(ticked.review, r),
+          h("td", null, r.docNo), h("td", null, r.rev), h("td", null, r.title), h("td", null, r.originator),
+          h("td", null, (r.sentDate || "") + (r.trNumber ? " (" + r.trNumber + ")" : "")),
+          h("td", { class: "num" }, r.days == null ? "" : String(r.days))]);
+      }));
+    } else if (s.id === "returned") {
+      wrap.appendChild(table(["CRS No", "Doc No", "Rev", "Result", "Returned", "Forwarded", "File"], s.rows, function (r) {
+        return h("tr", { class: "doc-row", "data-crs": r.id, onclick: function (e) { if (!e.target.closest("a")) openDoc(r.docId); } },
+          h("td", null, r.number), h("td", null, r.docNo), h("td", null, r.rev), h("td", null, r.result), h("td", null, r.date),
+          h("td", null, r.forwardedOn || "Not yet"), h("td", null, r.file ? ui.fileLink(r.file, "Open file") : ""));
       }));
     } else if (s.id === "crs") {
       wrap.appendChild(table(["", "CRS No", "Doc No", "Rev", "Reviewer", "Result", "Forwarded", "File"], s.rows, function (r) {
@@ -192,10 +248,15 @@
       return;
     }
     var party = user.partyId ? EDMS.model.partyName(db, user.partyId) : "";
-    var tools = [];
+    var tools = [], key = EDMS.roles.reviewerKey(db, user);
+    if (key) {
+      tools.push(h("button", { type: "button", class: "btn btn-small btn-primary", "data-action": "return", onclick: function () {
+        if (ui.compose) ui.compose.openReturn(Object.keys(ticked.review));
+      } }, "Return comments"));
+    }
     if (EDMS.roles.isOriginatorRole(user)) {
-      tools.push(h("button", { type: "button", class: "btn btn-small btn-primary", "data-action": "compose", onclick: function () {
-        if (ui.compose) ui.compose.openSubmit(Object.keys(ticked));
+      tools.push(h("button", { type: "button", class: "btn btn-small" + (key ? "" : " btn-primary"), "data-action": "compose", onclick: function () {
+        if (ui.compose) ui.compose.openSubmit(Object.keys(ticked.ball));
       } }, "Compose transmittal"));
       tools.push(h("button", { type: "button", class: "btn btn-small", "data-action": "request", onclick: function () {
         if (ui.additions) ui.additions.openRequest();
@@ -207,10 +268,18 @@
       h("div", { class: "tb-group" }, tools)));
     var scroll = h("div", { class: "view-scroll" });
     container.appendChild(scroll);
-    sections(db, user, s.today || EDMS.util.today()).forEach(function (sec) { scroll.appendChild(drawSection(sec, user)); });
+    var list = sections(db, user, s.today || EDMS.util.today()), group = null;
+    if (!list.length) {
+      scroll.appendChild(h("section", { class: "message" }, h("p", null, "Your account is not linked to a reviewer. Ask the document controller to check the reviewer settings.")));
+    }
+    list.forEach(function (sec) {
+      if (sec.group && sec.group !== group) { group = sec.group; scroll.appendChild(h("h2", { class: "dash-group" }, group)); }
+      scroll.appendChild(drawSection(sec, user));
+    });
   }
 
-  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, render: render, ticked: function () { return Object.keys(ticked); } };
+  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, render: render,
+    ticked: function (id) { return Object.keys(ticked[id || "ball"] || {}); } };
   if (ui.registerTab) {
     ui.registerTab({ id: "dashboard", label: "My dashboard", render: render, refresh: render,
       home: function (state) { return hasDashboard(state && state.user); } });

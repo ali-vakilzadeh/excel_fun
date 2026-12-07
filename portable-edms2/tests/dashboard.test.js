@@ -11,7 +11,9 @@ const ASOF = "2026-02-10";
 const U = {
   vendor1: { id: "u6", username: "vendor1", role: "vendor", partyId: "p_V1", previousLoginAt: null },
   dcc: { id: "u1", username: "dcc1", role: "dcc", partyId: "p_CTRL" },
-  viewer: { id: "u2", username: "viewer", role: "viewer", partyId: "" }
+  viewer: { id: "u2", username: "viewer", role: "viewer", partyId: "" },
+  agent: { id: "u3", username: "agent1", role: "agent", partyId: "p_A", previousLoginAt: null },
+  client: { id: "u4", username: "client1", role: "client", partyId: "p_B", previousLoginAt: null }
 };
 
 // Vendor 1 has one document in each place; vendor 2 has one waiting document that must never show.
@@ -19,6 +21,9 @@ const U = {
 //   V1-003 revise (A CM, B RJ; forwarded 02-06)   V1-004 not issued since 01-01
 //   V1-005 not issued since 02-01        V1-006 closed (A and B approved)
 //   V1-007 with the controller after A's CM was forwarded on 01-16 (B never had it)
+//   V1-008 under review with A only (sent 02-08)
+// The review agent (p_A) originates A-001 (sent to A and B on 02-04: only B reviews it) and
+// A-002 (not issued since 01-20).
 function fixture() {
   const E = load(FILES);
   const M = E.model, A = E.actions;
@@ -45,9 +50,12 @@ function fixture() {
   const c3a = ret(d3, r3, "A", "CM", "2026-02-05"), c3b = ret(d3, r3, "B", "RJ", "2026-02-05");
   fwd(d3, r3, [c3a, c3b], "2026-02-06");
   const r6 = recv(d6, "2026-01-05"); send(d6, r6, ["A", "B"], "2026-01-06");
-  ret(d6, r6, "A", "AP", "2026-01-08"); ret(d6, r6, "B", "AP", "2026-01-08");
+  const c6a = ret(d6, r6, "A", "AP", "2026-01-08"), c6b = ret(d6, r6, "B", "AP", "2026-01-08");
   const r7 = recv(d7, "2026-01-10"); send(d7, r7, ["A"], "2026-01-12");
   const c7 = ret(d7, r7, "A", "CM", "2026-01-15"); fwd(d7, r7, [c7], "2026-01-16");
+  const d8 = doc("V1-008"), r8 = recv(d8, "2026-02-07"); send(d8, r8, ["A"], "2026-02-08");
+  const a1 = doc("A-001", "2026-01-01", "p_A"), ra1 = recv(a1, "2026-02-02"); send(a1, ra1, ["A", "B"], "2026-02-04");
+  const a2 = doc("A-002", "2026-01-20", "p_A");
 
   M.add(db, "additionRequests", { number: "AR-0001", date: "2026-02-08", partyId: "p_V2", requestedBy: "vendor2",
     fields: { docNo: "QQV2-NEW-1", title: "QQV2 new doc" }, reason: "QQV2 reason", state: "pending", decision: null });
@@ -55,7 +63,9 @@ function fixture() {
     fields: { docNo: "V1-NEW-1", title: "V1 new doc" }, reason: "missing", state: "pending", decision: null });
   M.add(db, "additionRequests", { number: "AR-0003", date: "2026-02-09", partyId: "p_V1", requestedBy: "vendor1",
     fields: { docNo: "V1-NEW-2", title: "Another" }, reason: "x", state: "rejected", decision: { by: "dcc1", date: "2026-02-09", reason: "Not in scope" } });
-  return { E, M, db, d1, d2, d3, d4, d5, d6, d7, v2, c3a, c3b, c7 };
+  M.add(db, "additionRequests", { number: "AR-0004", date: "2026-02-09", partyId: "p_A", requestedBy: "agent1",
+    fields: { docNo: "A-NEW-1", title: "Agent doc" }, reason: "y", state: "pending", decision: null });
+  return { E, M, db, d1, d2, d3, d4, d5, d6, d7, d8, v2, a1, a2, c3a, c3b, c6a, c6b, c7 };
 }
 
 function sec(list, id) {
@@ -92,6 +102,7 @@ test("vendor sections filter by the user's party even when the db holds everythi
   const full = plain(E.ui.dashboard.sections(db, U.vendor1, ASOF));
   const json = JSON.stringify(full);
   assert.equal(json.includes("QQV2"), false, "nothing of vendor 2: " + json);
+  assert.equal(json.includes("A-00"), false, "nothing of the agent's own documents: " + json);
   assert.deepStrictEqual(sec(full, "ball").rows.map((r) => r.docNo), ["V1-004", "V1-005", "V1-003"]);
 });
 
@@ -125,7 +136,7 @@ test("vendor submissions and addition requests: own only, newest first, with sta
   const v = E.scope.forUser(db, U.vendor1);
   const list = plain(E.ui.dashboard.sections(v, U.vendor1, ASOF));
   const subs = sec(list, "submissions");
-  assert.equal(subs.count, 5, "one TR-IN per V1 receive");
+  assert.equal(subs.count, 6, "one TR-IN per V1 receive");
   const dates = subs.rows.map((r) => r.date);
   assert.deepStrictEqual(dates, dates.slice().sort().reverse());
   assert.ok(subs.rows.every((r) => /^TR-IN-/.test(r.number) && r.docs === 1));
@@ -138,7 +149,7 @@ test("vendor submissions and addition requests: own only, newest first, with sta
   ]);
 });
 
-test("dashboard tab: 'My dashboard', first; vendors land on it, the DCC and viewer stay on the register until WP6", () => {
+test("dashboard tab: 'My dashboard', first; vendors and reviewers land on it, the DCC and viewer stay on the register until WP6", () => {
   const { E } = fixture();
   const sh = E.ui.shell;
   const as = (user) => { E.app = { state: { user, db: { settings: { mdlImportedAt: "2026-01-01" } } } }; };
@@ -146,9 +157,58 @@ test("dashboard tab: 'My dashboard', first; vendors land on it, the DCC and view
   assert.deepStrictEqual(plain(sh.visibleTabs()), ["dashboard", "register"]);
   assert.equal(sh.tabLabel("dashboard"), "My dashboard");
   assert.equal(sh.defaultTab(), "dashboard");
+  as(U.agent);
+  assert.equal(sh.defaultTab(), "dashboard");
+  as(U.client);
+  assert.equal(sh.defaultTab(), "dashboard");
   as(U.dcc);
   assert.equal(sh.defaultTab(), "register");
   as(U.viewer);
   assert.equal(sh.defaultTab(), "register");
   assert.deepStrictEqual(plain(E.ui.dashboard.sections(E.model.createEmptyDb("P"), U.dcc, ASOF)), []);
+});
+
+test("client: ball in my court lists the documents pending with B only, most days waiting first; recently returned are B's sheets", () => {
+  const { E, db, d1, a1, c3b, c6b } = fixture();
+  const list = plain(E.ui.dashboard.sections(db, U.client, ASOF));
+  assert.deepStrictEqual(list.map((s) => [s.id, s.title]), [["review", "Ball in my court"], ["returned", "Recently returned"]]);
+  const ball = sec(list, "review");
+  // V1-001 (A and B, 02-03) and A-001 (02-04); V1-008 is with A only; V1-007 never went to B.
+  assert.deepStrictEqual(ball.rows.map((r) => [r.docNo, r.rev, r.sentDate, r.days]), [["V1-001", "A", "2026-02-03", 7], ["A-001", "A", "2026-02-04", 6]]);
+  assert.deepStrictEqual(ball.rows.map((r) => r.docId), [d1.id, a1.id]);
+  assert.deepStrictEqual(ball.rows.map((r) => r.originator), ["Alpha Vendor", "Review agent"]);
+  assert.ok(ball.rows.every((r) => r.revId && /^TR-OUT-/.test(r.trNumber)), JSON.stringify(ball.rows));
+  const back = sec(list, "returned");
+  assert.deepStrictEqual(back.rows.map((r) => r.id), [c3b.id, c6b.id], "newest first");
+  assert.deepStrictEqual(back.rows.map((r) => [r.docNo, r.rev, r.result, r.date, r.forwardedOn]), [["V1-003", "A", "RJ", "2026-02-05", "2026-02-06"], ["V1-006", "A", "AP", "2026-01-08", null]]);
+});
+
+test("agent: reviews vendor documents pending with A (not its own), and has a 'My own documents' group like a vendor's", () => {
+  const { E, db, c3a, c7, c6a } = fixture();
+  const list = plain(E.ui.dashboard.sections(db, U.agent, ASOF));
+  assert.deepStrictEqual(list.map((s) => [s.id, s.group]), [
+    ["review", "My reviews"], ["returned", "My reviews"],
+    ["ball", "My own documents"], ["crs", "My own documents"], ["submissions", "My own documents"], ["additions", "My own documents"]
+  ]);
+  assert.deepStrictEqual(sec(list, "review").rows.map((r) => [r.docNo, r.days]), [["V1-001", 7], ["V1-008", 2]]);
+  assert.ok(!JSON.stringify(sec(list, "review")).includes("A-001"), "its own document is not reviewed by it");
+  assert.deepStrictEqual(sec(list, "returned").rows.map((r) => r.id), [c3a.id, c7.id, c6a.id]);
+  // The own-document sections hold the agent's documents only.
+  assert.deepStrictEqual(sec(list, "ball").rows.map((r) => r.docNo), ["A-002"]);
+  assert.deepStrictEqual(sec(list, "submissions").rows.map((r) => r.docNos), [["A-001"]]);
+  assert.deepStrictEqual(sec(list, "additions").rows.map((r) => r.number), ["AR-0004"]);
+  assert.deepStrictEqual(sec(list, "crs").rows, []);
+});
+
+test("reviewer: recently returned keeps the last 20 sheets; a reviewer user not linked to a slot has no review sections", () => {
+  const { E, M, db, c3b } = fixture();
+  for (let i = 1; i <= 25; i++) {
+    M.add(db, "commentSheets", { number: "CRS-9" + String(i).padStart(3, "0"), docId: c3b.docId, revId: c3b.revId, reviewer: "B", date: "2025-12-" + String(i).padStart(2, "0"), result: "CM", file: null, forwardedTrId: null });
+  }
+  const back = plain(sec(E.ui.dashboard.sections(db, U.client, ASOF), "returned"));
+  assert.equal(back.count, 20);
+  assert.equal(back.rows.length, 20);
+  assert.equal(back.rows[0].date, "2026-02-05");
+  const stray = Object.assign({}, U.client, { partyId: "p_V2" });
+  assert.deepStrictEqual(plain(E.ui.dashboard.sections(db, stray, ASOF)), []);
 });

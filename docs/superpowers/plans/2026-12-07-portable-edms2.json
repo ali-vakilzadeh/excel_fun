@@ -1258,7 +1258,14 @@
     "T5.1 Ruling: the addition toast says 'Addition request sent for <docNo>.' without the AR number — the local number can differ from the server's — cost if wrong: the user looks the number up in My addition requests.",
     "T5.1 Ruling: the compose form closes only when the server accepts; a refusal shows its message in the form, which keeps its rows and files; after a forced new login it says nothing was sent and asks to press Send again; after success it reloads if data went stale — cost if wrong: none.",
     "T5.1 Ruling: the addition form also requires a title and numeric man-hours (0 or more) before sending, and drops blank custom values — the server would store junk otherwise — cost if wrong: a stricter form than the spec lists.",
-    "T5.1 Ruling: shell.js keeps its placeholder dashboard tab; dashboard.js replaces it by id — the shell works without dashboard.js — cost if wrong: none."
+    "T5.1 Ruling: shell.js keeps its placeholder dashboard tab; dashboard.js replaces it by id — the shell works without dashboard.js — cost if wrong: none.",
+    "T5.2 done: compose.reviewable (the documents waiting for the user's reviewer slot, as ops 'awaiting' checks), buildReturnArgs, openReturn -> app.send('returnComments') (result per document with no default, comment sheet file unless the result approves, note; cover, notes); shared form helpers (file list, one-file picker, sender) now used by both forms; dashboard reviewer sections 'Ball in my court' and 'Recently returned' (client), the agent's 'My reviews' and 'My own documents' groups, a 'Return comments' button, ticks kept per section. Tests: dashboard +3 (client, agent, last 20), compose +2 (buildReturnArgs, reviewable + the op); suite 303/303 with EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1, 0 skipped.",
+    "T5.2 Ruling: a reviewer's 'Ball in my court' mirrors the server's check, not only status.reviewers[key].pending: the latest revision is pending with the slot, the slot has no sheet on it yet, and the document is not the user's party's own; days are counted from the date it was sent to this reviewer — the list must offer only what Send will accept — cost if wrong: none (stricter than the plan's wording, same documents in practice).",
+    "T5.2 Ruling: 'Recently returned' = the last 20 sheets the user's slot returned, by return date, forwarded or not ('Not yet' in the Forwarded column) — the reviewer sees what it sent — cost if wrong: one filter.",
+    "T5.2 Ruling (fix to T5.1): 'My submissions' counts only incoming transmittals that brought revisions; the review agent's comment returns also come in from its party and were listed as its submissions — found by the agent test — cost if wrong: none.",
+    "T5.2 Ruling: the agent's dashboard shows 'My reviews' first, then 'My own documents'; 'Return comments' is its primary button, 'Compose transmittal' the second — reviewing is the agent's main job — cost if wrong: order only.",
+    "T5.2 Ruling: the return form's result starts blank ('Choose…') so a result is never sent by default; the note is trimmed — cost if wrong: one more click per document.",
+    "T5.2 Ruling: an agent or client user whose party is not a reviewer slot lands on an empty dashboard with 'Your account is not linked to a reviewer. Ask the document controller to check the reviewer settings.' — cost if wrong: none."
    ],
    "goal": "Vendors submit and follow their documents; the review agent and the client return comment sheets; the agent submits its own documents.",
    "tasks": [
@@ -1320,7 +1327,7 @@
     {
      "id": "T5.2",
      "title": "Reviewer dashboards and the return form; the agent's own documents",
-     "status": "pending",
+     "status": "done",
      "files": {
       "modify": [
        "pb_public/app/js/ui/dashboard.js",
