@@ -112,3 +112,25 @@ test("monthly: one point per month at its last day", () => {
   assert.deepStrictEqual(plain(t.P.monthly(t.db, "2027-12", "2028-02").map((p) => p.asOf)), ["2027-12-31", "2028-01-31", "2028-02-29"]);
   assert.deepStrictEqual(plain(t.P.monthly(t.db, "2026-03", "2026-01")), []);
 });
+
+test("a closed document without a target final status earns its final issue purpose", () => {
+  const t = proj();
+  const d = t.doc("D-1", null);
+  const r = t.recv(d, "0", "AFC", "2026-02-01");
+  assert.deepStrictEqual(t.at(d, "2026-02-02"), ["IFA", 60], "not closed yet");
+  t.approve(d, r, "2026-02-05");
+  assert.deepStrictEqual(t.at(d, "2026-02-06"), ["AFC", 90]);
+});
+
+test("stagesAll gives every document's stage at once, the same as stage()", () => {
+  const t = proj();
+  const a = t.doc("D-1", "AFC"), b = t.doc("D-2", "AFC"), c = t.doc("D-3", "IFI");
+  t.recv(a, "A", "IFR", "2026-02-01");
+  const rb = t.recv(b, "0", "AFC", "2026-02-01"); t.approve(b, rb, "2026-02-03");
+  t.recv(c, "A", "IFI", "2026-02-01");
+  const asOf = "2026-02-10", all = plain(t.P.stagesAll(t.db, asOf));
+  assert.deepStrictEqual(all, Object.fromEntries([a, b, c].map((d) => [d.id, t.P.stage(t.db, d, t.E.status.of(t.db, d.id, asOf))])));
+  assert.deepStrictEqual([all[a.id], all[b.id], all[c.id]], ["IFR", "AFC", "IFI"]);
+  const statuses = t.E.status.all(t.db, asOf);
+  assert.deepStrictEqual(plain(t.P.summarize(t.db, asOf, null, statuses)), plain(t.P.summarize(t.db, asOf)));
+});

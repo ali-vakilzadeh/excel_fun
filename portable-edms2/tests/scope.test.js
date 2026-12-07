@@ -161,3 +161,25 @@ test("a vendor without a party sees no documents and only the controller and rev
   assert.deepStrictEqual([v.documents.length, v.revisions.length, v.transmittals.length, v.commentSheets.length, v.additionRequests.length], [0, 0, 0, 0, 0]);
   assert.deepStrictEqual(v.settings.parties.map((p) => p.id).sort(), ["p_A", "p_B", "p_CTRL"]);
 });
+
+test("vendor scope keeps only known data: unknown keys, settings, collections and TR fields never pass", () => {
+  const { E, db, shared } = fixture();
+  db.meta = { note: V2_MARK + " top" };
+  db.inventedColl = [{ id: "x1", docId: "y", note: V2_MARK + " coll" }];
+  db.settings.extra = { v2: V2_MARK + " settings" };
+  const tr = db.transmittals.find((t) => t.id === shared.id);
+  tr.secret = V2_MARK + " field";
+  tr.items[0].extra = V2_MARK + " item";
+  const json = JSON.stringify(E.scope.forUser(db, U.vendor1));
+  assert.equal(json.includes(V2_MARK), false, json.slice(Math.max(0, json.indexOf(V2_MARK) - 80), json.indexOf(V2_MARK) + 40));
+  const v = plain(E.scope.forUser(db, U.vendor1));
+  assert.deepStrictEqual(Object.keys(v.settings).sort(), Object.keys(plain(E.model.createEmptyDb("x").settings)).sort());
+  assert.ok(v.transmittals.some((t) => t.id === shared.id), "the shared TR-OUT is still there");
+});
+
+test("readers of the whole project never receive runtime (__) fields", () => {
+  const { E, db } = fixture();
+  db.__journal = []; db.__numberFloor = {}; db.__other = { x: 1 };
+  const out = E.scope.forUser(db, U.dcc);
+  assert.deepStrictEqual(Object.keys(out).filter((k) => k.startsWith("__")), []);
+});

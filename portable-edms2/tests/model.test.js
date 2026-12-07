@@ -364,3 +364,16 @@ test("v2: a new comment sheet gets forwardedTrId null and note ''", () => {
   assert.equal(c.forwardedTrId, null);
   assert.equal(c.note, "");
 });
+
+test("v2: party codes are never Windows reserved names (they become folder names)", () => {
+  const { M, db } = fresh();
+  const con = M.add(db, "parties", { name: "Con", kind: "originator" });
+  const lpt = M.add(db, "parties", { name: "LPT 1", kind: "originator" });
+  assert.equal(con.code, "CON-2");
+  assert.equal(lpt.code, "LPT1-2");
+  ["nul", "CON", "Aux", "PRN", "COM1", "lpt9"].forEach((c) => {
+    assert.equal(code(() => M.add(db, "parties", { name: "X " + c, code: c, kind: "originator" })), "BAD_VALUE", c);
+  });
+  assert.equal(M.add(db, "parties", { name: "Conveyors", code: "CONV", kind: "originator" }).code, "CONV");
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});

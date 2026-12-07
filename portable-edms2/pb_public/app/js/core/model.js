@@ -11,6 +11,8 @@
   var REVIEWERS = ["A", "B"];
   var AR_STATES = ["pending", "approved", "rejected"];
   var CODE_RE = /^[A-Za-z0-9-]{1,20}$/;   // party codes
+  // Party codes become folder names under dcc-files/: never a Windows reserved device name.
+  var RESERVED_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
   var BS = String.fromCharCode(92);
 
   // Collection name -> id prefix. 'parties' lives in db.settings.parties.
@@ -86,7 +88,7 @@
     return (c || "P").slice(0, 20);
   }
   function uniqueCode(base, taken) {
-    if (!taken[norm(base)]) return base;
+    if (!taken[norm(base)] && !RESERVED_RE.test(base)) return base;
     for (var n = 2; ; n++) {
       var suf = "-" + n, c = base.slice(0, 20 - suf.length) + suf;
       if (!taken[norm(c)]) return c;
@@ -331,6 +333,7 @@
         req("name");
         if (req("code")) {
           if (!CODE_RE.test(r.code)) p("BAD_VALUE", "code '" + r.code + "' must be 1-20 letters, digits or '-'");
+          else if (RESERVED_RE.test(r.code)) p("BAD_VALUE", "code '" + r.code + "' is a name Windows reserves; choose another");
           else if (L.codeTaken(r.code, r.id)) p("DUPLICATE", "code '" + r.code + "' already exists");
         }
         break;

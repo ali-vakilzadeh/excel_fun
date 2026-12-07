@@ -28,6 +28,8 @@
     if (st.closed && doc.targetFinal) return doc.targetFinal;
     if (!st.latestRev) return "NOT_ISSUED";
     var p = st.latestPurpose;
+    // Closed without a target final status: the closing issue's purpose earns its own stage.
+    if (st.closed && p !== "IFI") return p;
     if (p === "IFI" && doc.targetFinal !== "IFI") {
       // An information issue does not move the document: use the latest earlier non-IFI revision.
       for (var i = revs.length - 1; i >= 0; i--) if (revs[i].purpose !== "IFI") return purposeStage(db, revs[i].purpose);
@@ -41,6 +43,16 @@
     return stageWith(db, doc, st, revIndex(db, st.asOf, doc.id)[doc.id] || []);
   }
 
+  // stagesAll(db, asOf, statuses?) -> {docId: stage}; one pass for every document.
+  // statuses: EDMS.status.all(db, asOf) when the caller already has it.
+  function stagesAll(db, asOf, statuses) {
+    asOf = asOf || util.today();
+    statuses = statuses || EDMS.status.all(db, asOf);
+    var ix = revIndex(db, asOf, null), out = {};
+    db.documents.forEach(function (d) { out[d.id] = stageWith(db, d, statuses[d.id], ix[d.id] || []); });
+    return out;
+  }
+
   function percent(db, code) {
     var v = (db.settings.progress || {})[code];
     return typeof v === "number" ? v : 0;
@@ -48,16 +60,17 @@
 
   function round1(x) { return Math.round(x * 10) / 10; }
 
-  // summarize(db, asOf, docIds?) -> {manHours, earned, pct, missingManHours, byStage}
-  function summarize(db, asOf, docIds) {
+  // summarize(db, asOf, docIds?, statuses?) -> {manHours, earned, pct, missingManHours, byStage}
+  // statuses: EDMS.status.all(db, asOf) when the caller already has it (one pass for many groups).
+  function summarize(db, asOf, docIds, statuses) {
     asOf = asOf || util.today();
     var only = null;
     if (docIds) { only = Object.create(null); docIds.forEach(function (id) { only[id] = true; }); }
-    var statuses = EDMS.status.all(db, asOf), ix = revIndex(db, asOf, null);
+    var stages = stagesAll(db, asOf, statuses);
     var out = { manHours: 0, earned: 0, pct: 0, missingManHours: 0, byStage: {} };
     db.documents.forEach(function (d) {
       if (only && !only[d.id]) return;
-      var code = stageWith(db, d, statuses[d.id], ix[d.id] || []);
+      var code = stages[d.id];
       out.byStage[code] = (out.byStage[code] || 0) + 1;
       if (typeof d.manHours !== "number" || !(d.manHours > 0)) { out.missingManHours++; return; }
       out.manHours += d.manHours;
@@ -82,5 +95,5 @@
     return out;
   }
 
-  EDMS.progress = { stage: stage, percent: percent, summarize: summarize, monthly: monthly };
+  EDMS.progress = { stage: stage, stagesAll: stagesAll, percent: percent, summarize: summarize, monthly: monthly };
 })(typeof window !== "undefined" ? window : globalThis);

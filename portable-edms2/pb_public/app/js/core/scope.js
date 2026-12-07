@@ -3,44 +3,80 @@
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
 
-  // forUser(db, user) -> a copy of db without runtime fields (__journal, __numberFloor).
-  // Readers of the whole project get everything. A vendor (and any unknown role) gets only:
-  // its own documents and their revisions; transmittals carrying one of them, trimmed to those items,
-  // with file and notes hidden unless the vendor sent or received it, and counterparties other than
-  // the controller, the reviewers and itself hidden; comment sheets on its documents once forwarded;
-  // reply sheets on its documents; its own addition requests; the parties it needs to know.
-  function forUser(db, user) {
-    var out = JSON.parse(JSON.stringify(db));
-    delete out.__journal;
-    delete out.__numberFloor;
-    if (EDMS.roles.readsAll(user)) return out;
+  // Fields of a transmittal a vendor may see when it only carries one of the vendor's documents.
+  var TR_FIELDS = ["id", "number", "direction", "date", "fromId", "toId", "purpose", "items", "file", "notes"];
 
+  function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+  function pick(rec, keys) {
+    var o = {};
+    keys.forEach(function (k) { if (rec[k] !== undefined) o[k] = copy(rec[k]); });
+    return o;
+  }
+
+  // forUser(db, user) -> a new db for this user; the input is never changed.
+  // Readers of the whole project get a deep copy without runtime fields (any key starting '__').
+  // A vendor (and any unknown role) gets a copy built only from what is known to be theirs or
+  // needed: its own documents and their revisions; transmittals carrying one of them, trimmed to
+  // those items, with file and notes hidden unless the vendor sent or received it, and
+  // counterparties other than the controller, the reviewers and itself hidden; comment sheets on
+  // its documents once forwarded; reply sheets on its documents; its own addition requests; the
+  // settings the app knows, with parties trimmed to itself, the controller and the reviewers.
+  // Unknown top-level keys, settings keys and collections are dropped.
+  function forUser(db, user) {
+    if (EDMS.roles.readsAll(user)) {
+      var all = {};
+      Object.keys(db).forEach(function (k) { if (k.indexOf("__") !== 0) all[k] = copy(db[k]); });
+      return all;
+    }
+
+    var M = EDMS.model;
     var me = (user && user.partyId) || "";
-    var s = out.settings || {};
-    var revs = s.reviewers || {};
+    var src = db.settings || {};
+    var revs = src.reviewers || {};
     var known = Object.create(null);
-    (s.parties || []).forEach(function (p) { if (p.kind === "controller") known[p.id] = true; });
+    (src.parties || []).forEach(function (p) { if (p.kind === "controller") known[p.id] = true; });
     Object.keys(revs).forEach(function (k) { if (revs[k] && revs[k].partyId) known[revs[k].partyId] = true; });
     if (me) known[me] = true;
 
-    var own = Object.create(null);
-    out.documents = (out.documents || []).filter(function (d) { return !!me && d.originatorId === me; });
-    out.documents.forEach(function (d) { own[d.id] = true; });
-    function mine(r) { return !!own[r.docId]; }
-
-    out.revisions = (out.revisions || []).filter(mine);
-    out.transmittals = (out.transmittals || []).filter(function (t) {
-      t.items = (t.items || []).filter(mine);
-      if (!t.items.length) return false;
-      if (t.fromId !== me && t.toId !== me) { t.file = null; t.notes = null; }
-      if (t.fromId && !known[t.fromId]) t.fromId = null;
-      if (t.toId && !known[t.toId]) t.toId = null;
-      return true;
+    var settings = {};
+    Object.keys(M.createEmptyDb("").settings).forEach(function (k) {
+      if (k === "parties") settings.parties = (src.parties || []).filter(function (p) { return !!known[p.id]; }).map(copy);
+      else if (src[k] !== undefined) settings[k] = copy(src[k]);
     });
-    out.commentSheets = (out.commentSheets || []).filter(function (c) { return mine(c) && !!c.forwardedTrId; });
-    out.replySheets = (out.replySheets || []).filter(mine);
-    out.additionRequests = (out.additionRequests || []).filter(function (a) { return !!me && a.partyId === me; });
-    s.parties = (s.parties || []).filter(function (p) { return !!known[p.id]; });
+
+    var own = Object.create(null);
+    function mine(r) { return !!own[r.docId]; }
+    function list(name) { return db[name] || []; }
+
+    var RULES = {
+      documents: function () {
+        return list("documents").filter(function (d) { return !!me && d.originatorId === me; }).map(function (d) { own[d.id] = true; return copy(d); });
+      },
+      revisions: function () { return list("revisions").filter(mine).map(copy); },
+      transmittals: function () {
+        var out = [];
+        list("transmittals").forEach(function (t) {
+          var items = (t.items || []).filter(mine).map(function (it) { return { docId: it.docId, revId: it.revId }; });
+          if (!items.length) return;
+          var o = pick(t, TR_FIELDS);
+          o.items = items;
+          if (t.fromId !== me && t.toId !== me) { o.file = null; o.notes = null; }
+          if (o.fromId && !known[o.fromId]) o.fromId = null;
+          if (o.toId && !known[o.toId]) o.toId = null;
+          out.push(o);
+        });
+        return out;
+      },
+      commentSheets: function () { return list("commentSheets").filter(function (c) { return mine(c) && !!c.forwardedTrId; }).map(copy); },
+      replySheets: function () { return list("replySheets").filter(mine).map(copy); },
+      additionRequests: function () { return list("additionRequests").filter(function (a) { return !!me && a.partyId === me; }).map(copy); }
+    };
+
+    var out = { schemaVersion: db.schemaVersion, settings: settings };
+    M.DATA_COLLECTIONS.forEach(function (name) {   // documents first: the others depend on 'own'
+      if (!RULES[name]) throw new Error("scope: no vendor rule for collection '" + name + "'");
+      out[name] = RULES[name]();
+    });
     return out;
   }
 
