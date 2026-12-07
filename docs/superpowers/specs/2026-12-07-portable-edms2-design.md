@@ -1,6 +1,6 @@
 # PortableEDMS 2 — Design
 
-Date: 2026-12-07. Status: draft for the user's approval.
+Date: 2026-12-07. Status: approved by the user on 2026-12-07.
 Builds on: `docs/superpowers/specs/2026-12-06-portable-edms-design.md` (v1). Sections of v1
 not changed here still apply (workflow §5, status rules §7, register and export §8).
 
@@ -43,7 +43,7 @@ the internet.
   user accepted a 4-digit PIN with no lockout.
 - More than one project per installation.
 - Checking that file links still point to files (user: no link validation).
-- Importing v1's `data.js`. v2 starts from an MDL CSV (see §17, open question 1).
+- Importing v1's `data.js`. v2 always starts from an MDL CSV (user, 2026-12-07).
 - E-mail notifications.
 
 **Anti-goals (failure even if it "works")**
@@ -242,7 +242,7 @@ The sys admin is the only one who can rename the project.
 
   Any other code in the lists defaults to 0 until the sys admin sets it.
 
-  **Proposed rule (to confirm with the user, §17 question 2):**
+  **Rule (approved by the user, 2026-12-07):**
   - A revision issued with purpose AFC/AFD/AFP earns that stage's % only once the
     document is closed. Until then it counts as IFA.
   - Purpose IFI earns 100% only when the document's target is IFI. An IFI-purpose
@@ -507,13 +507,10 @@ portable-edms2/
 Server tests start `pocketbase.exe` on a free port with a temporary data folder, and are
 skipped when the program is missing (as v1 skips the Chrome tests).
 
-## 17. Open questions for the user
+## 17. Questions answered by the user (2026-12-07)
 
-1. **Existing v1 data:** should v2 be able to import a v1 `data.js` at setup (a project
-   already running in v1 moves over with its history), or does v2 always start from an
-   MDL CSV? The current design says MDL only.
-2. **Progress rule** in §8: AFC/AFD/AFP count only once approved (until then as IFA),
-   and IFI counts 100% only for IFI-target documents.
+1. **Existing v1 data:** not imported. v2 always starts from an MDL CSV.
+2. **Progress rule** in §8: approved as written.
 
 ## 18. Left to the builder
 
@@ -539,3 +536,7 @@ uploads, and test structure. Work packages are split one per session, as in v1.
   request approved by the DCC.
 - The status → % map is edited by the sys admin only.
 - Approach 1 (collections + server rules + server routes; v1 core reused on both sides).
+- MDL only: no import of v1 `data.js`.
+- Progress rule: AFC/AFD/AFP count only once closed (until then as IFA); IFI counts 100%
+  only for IFI-target documents.
+- Design approved by the user.
