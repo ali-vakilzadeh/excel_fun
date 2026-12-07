@@ -1,0 +1,11 @@
+Doc No,Title,Originator,Class,Final Status,Man-hours
+E2E-001,General arrangement,V1,VD,AFC,12
+E2E-002,Foundation plan,V1,VD,AFC,8
+E2E-003,Pump datasheet,V1,VD,AFD,5.5
+E2E-004,Valve list,V1,VD,IFI,3
+E2E-005,Control narrative,V2,VD,AFC,20
+E2E-006,Cable schedule,V2,VD,AFD,16
+E2E-007,Loop diagrams,V2,VD,AFC,40
+E2E-008,Plot plan,A,DD,AFC,24
+E2E-009,Piping layout,A,DD,AFP,32
+E2E-010,Line list,A,DD,IFI,10

@@ -1049,7 +1049,13 @@
     "T4.2 Ruling: a new document is opened by its Doc No once the save is confirmed (the server gives its own id) — cost if wrong: the panel shows the blank form until then.",
     "T4.2 Ruling: a field edit's base comes from a per-render copy of the record that takes each applied value, so editing a field twice without a re-render is not a false CONFLICT; for a custom field the base is the whole custom map — cost if wrong: an edit to another custom field of the same document by someone else is refused as CONFLICT (reload and retry).",
     "T4.2 Ruling: the default tab stays Register; the Dashboard tab is a placeholder for every role until WP5-6 — cost if wrong: none (WP5 changes the default).",
-    "T4.2 Ruling: dates in the entry forms default to the server's today (EDMS.app.state.today); the conflict banner element (#banner) is removed from index.html — cost if wrong: none."
+    "T4.2 Ruling: dates in the entry forms default to the server's today (EDMS.app.state.today); the conflict banner element (#banner) is removed from index.html — cost if wrong: none.",
+    "T4.3 done: tests/helpers/chrome.js (openPage(url) -> eval, run, click (real mouse press), type (insertText then blur, so change fires), upload (DOM.setFileInputFiles, the input's own change handler runs), choose, waitFor, reload, consoleErrors, close; own Chrome process and profile per page, DevToolsActivePort instead of a guessed port, killed on close and on process exit; in-page helpers injected on every new document; dialogs auto-accepted and recorded as errors), tests/fixtures/mdl-small.csv (10 documents: 4 V1, 3 V2, 3 A, with Man-hours), tests/e2e-dcc.test.js (one test, ~30 s). dcc1 0000 -> forced PIN 4821 -> Dashboard/Register/Import; MDL imported through the file input (10 created, 0 errors); register shows 10 rows and the Man-hours column from the column chooser; Receive from originator (V1, IFR, E2E-001) -> Send to reviewers A and B -> Receive comments from A (CM); title edited in the side panel; custom field 'Package' added in Settings; the comment sheet deleted in Sheets; each change polled on the superuser API, then one page reload shows all of them (token kept, Import tab gone, 4 transmittals, 0 sheets, 'Package' in the panel); viewer 0000 -> 4822: no Import or Settings tab, mode read, no input/select/textarea in the doc panel, no transmittal form buttons; no console errors on either page. No app change was needed. RED: the first runs failed on the test's own mistakes (a 'reviewer' field that is 'toId'; the panel overlay at 800 px); a mutation check (Import tab kept after import) makes the test fail, restored. Green: 285/285 with EDMS_REQUIRE_SERVER=1, 0 skipped; no pocketbase or Chrome left running.",
+    "T4.3 Ruling: a 'Receive comments' (A, result CM) step is added before the Sheets delete — the brief deletes a comment sheet but none exists after send-to-reviewers — cost if wrong: none.",
+    "T4.3 Ruling: without Chrome the e2e test is skipped, and fails instead only with EDMS_REQUIRE_CHROME=1 (EDMS_REQUIRE_SERVER is about the downloaded pocketbase.exe; Chrome is a machine install) — cost if wrong: a machine without Chrome passes the exit line without the e2e run.",
+    "T4.3 Ruling: Chrome runs at 1400x900 — under 900 px wide the document panel is a fixed overlay by design and covers the tab bar until closed — cost if wrong: the narrow layout is not covered by the e2e test.",
+    "T4.3 Ruling: the changes are checked after one reload at the end, not one reload per change; each is first seen on the superuser API — cost if wrong: none (all six are asserted after the reload).",
+    "T4.3 Ruling: consoleErrors collects uncaught exceptions, console.error/assert, every Log error entry (network included) and any JS dialog, with no allowlist; none appeared (no favicon 404 from PocketBase) — cost if wrong: a later harmless network error fails the test and needs a named allowlist entry."
    ],
    "goal": "Users log in at http://<host>:8090; the DCC can do everything v1's editor could, through the server; other roles read.",
    "tasks": [
@@ -1170,7 +1176,7 @@
     {
      "id": "T4.3",
      "title": "End-to-end harness in headless Chrome; DCC parity run",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "tests/helpers/chrome.js",
