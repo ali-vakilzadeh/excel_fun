@@ -331,6 +331,7 @@ test("v1.forwardToOriginator: releases the forwarded revisions' unforwarded comm
   assert.equal(M.get(db, "commentSheets", crsCm[1]).forwardedTrId, tr.id);
   assert.equal(M.get(db, "commentSheets", crsV2.id).forwardedTrId, null, "other revisions are untouched");
   throwsCode(() => O.run(db, U.dcc, "forwardComments", { crsIds: [crsCm[1]] }, CTX), "BAD_STATE", 409, "already forwarded");
+  throwsCode(() => O.run(db, U.dcc, "record.remove", { coll: "transmittals", id: tr.id }, CTX), "IN_USE", 400, "forwarded");
 });
 
 test("settings ops: whitelisted mutators with their arguments", () => {

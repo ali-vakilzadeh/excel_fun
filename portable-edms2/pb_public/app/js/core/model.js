@@ -500,6 +500,7 @@
       case "transmittals":
         if (any(db.revisions, function (r) { return r.trInId === id; })) return "revisions were received on it";
         if (any(db.commentSheets.concat(db.replySheets), function (c) { return c.trId === id; })) return "sheets refer to it";
+        if (any(db.commentSheets, function (c) { return c.forwardedTrId === id; })) return "comment sheets were forwarded on it";
         return null;
       case "commentSheets":
         return any(db.replySheets, function (r) { return (r.answersCrsIds || []).indexOf(id) >= 0; }) ? "a reply sheet answers it" : null;
