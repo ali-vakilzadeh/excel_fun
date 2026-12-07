@@ -362,18 +362,39 @@
   {
    "id": "WP1",
    "title": "Core v2 (pure, Node-tested): model v2, journal, status, progress, roles, scope",
-   "status": "pending",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP0"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-07 started (native, on main). Ledger: this executionLog.",
+    "T1.1 done: 253be9f feat(edms2): model v2, change journal, number floor (core/model.js, core/numbering.js, new core/journal.js, ui/doc-panel.js one-liner; tests/model.test.js, new tests/journal.test.js).",
+    "T1.2 done: 8016d60 feat(edms2): own-document review rule, Commented, progress (core/status.js, new core/progress.js; tests/status.test.js, new tests/progress.test.js).",
+    "T1.3 done: 99e22d8 feat(edms2): roles and vendor scope (new core/roles.js, core/scope.js, tests/scope.test.js). RED watched (roles.js missing); three mutations of scope.js (keep TR file/notes, keep all parties and counterparties, keep unforwarded CRS) each failed the tests.",
+    "Ruling: v1 tests changed for v2 reasons only: schemaVersion 2, SCHEMA_TOO_NEW raised for 3, numbering keys include ar, reviewResult codes AP/AN/CM (RJ removed from defaults), the views test now asserts views are deleted. Cost if wrong: a v1 expectation the spec meant to keep.",
+    "Ruling: revision file -> files is normalised in the model (withDefaults, update, migrate); actions.js still passes file and the model converts it; ui/doc-panel.js reads files[0].path. Cost if wrong: none at runtime; actions.js is tidied when its WP touches it.",
+    "Ruling: settings.views is dropped from the model (migrate deletes it); ui/register.js and ui/settings.js still read it and are rewritten in their own WP. Cost if wrong: the v1 view picker breaks until then (no v2 UI uses it yet).",
+    "Ruling: journal entries carry docIds (a superset of the planned {op, coll, id}) so changes() can name affected documents for removed records. Cost if wrong: none (extra field).",
+    "Ruling: addition-request numbers share numbering (key ar, AR-{0000}) and AR number is required. Cost if wrong: one numbering key to drop.",
+    "Ruling: a blank party code is derived in model.add (needs the db for uniqueness), not in withDefaults: upper-case name without non A-Z0-9, else from the id, else P; max 20 with -n suffixes. Migrate derives from the name, so v1 default parties get REVIEWAGENT / CLIENT / DOCUMENTCONTROLLER, not A / B / CTRL. updateParty accepts code. Cost if wrong: renaming three codes in the settings screen after migration.",
+    "Ruling: own-document rule: the reviewer whose party originated the document is not enabled for it and never pending (a return from it is kept but does not count); if that leaves no enabled reviewer the document stays WITH_CTRL and never closes. Cost if wrong: an agent document with the client disabled waits for the controller.",
+    "Ruling: progress stage for a closed document with no targetFinal falls through to the purpose rule instead of returning null. Cost if wrong: such documents show their last purpose stage rather than a final stage.",
+    "Ruling: a rolled-back batch leaves its journal entries; changes() skips added records that no longer exist. A party change counts as a settings change (docIds 'all'). Cost if wrong: an over-broad status refresh after a party edit.",
+    "Ruling: roles.readsAll is true for every known role but vendor; an unknown or missing role is scoped like a vendor (least privilege). A vendor without a partyId sees no documents and only the controller and reviewer parties. Cost if wrong: a misconfigured user sees less than intended.",
+    "Ruling: vendor scope also nulls a transmittal counterparty that is neither the controller, a reviewer nor the vendor (beyond the brief), so other parties' ids never reach a vendor. Cost if wrong: none for current flows (transmittals carrying a vendor document go between these parties).",
+    "Verification: node --test portable-edms2/tests/**/*.test.js with EDMS_REQUIRE_SERVER=1: 166 tests, 166 pass, 0 skipped, no PocketBase left running. Strict status perf 404 ms (limit 1 s). Control-character, BOM and backslash scans of every new and modified WP1 file: clean.",
+    "Final review: self-review (no subagent requested). Checked scope against the brief: no dangling references in a vendor copy (forwarded CRS -> forward TR kept; TR items -> visible revisions); untrimmed settings (reviewers, numbering formats, lists, progress) carry no other party's data.",
+    "Final: minor (deferred): following the spec, a vendor sees a reviewer's TR-IN that carries its document, so it learns that a return happened (not its result) before the controller forwards it.",
+    "Final: minor (deferred): pb_hooks/lib/core.js FILES does not yet load journal, progress, roles and scope (its comment assigns that to later WPs).",
+    "Final: minor (deferred): progress.monthly silently caps at 1200 points (100 years)."
+   ],
    "goal": "Everything the server and browser need to know about v2 data, written as pure synchronous functions with Node tests.",
    "tasks": [
     {
      "id": "T1.1",
      "title": "Model v2, the change journal and the number floor",
-     "status": "pending",
+     "status": "done",
      "files": {
       "modify": [
        "pb_public/app/js/core/model.js",
@@ -430,7 +451,7 @@
     {
      "id": "T1.2",
      "title": "Status: reviewers never review their own documents, CM; progress module",
-     "status": "pending",
+     "status": "done",
      "files": {
       "modify": [
        "pb_public/app/js/core/status.js",
@@ -484,7 +505,7 @@
     {
      "id": "T1.3",
      "title": "Roles and the vendor scope",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/core/roles.js",
