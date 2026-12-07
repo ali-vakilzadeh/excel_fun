@@ -1,4 +1,4 @@
-// Import tab (edit mode only): CSV -> encoding and delimiter -> column mapping -> preview -> apply.
+// Import tab (the DCC's, until the MDL is imported once): CSV -> encoding and delimiter -> column mapping -> preview -> apply.
 // Step 1 reads the file as bytes, so a different encoding can be chosen and the preview redone
 // without reading the file again. The wizard's state lives in this module, so the view refresh
 // after an import shows the same file, mapping and the import's result.
@@ -93,7 +93,8 @@
 
   function preview() {
     if (!S.table || !S.table.rows.length) return null;
-    return EDMS.importer.preview(st().db, S.table.rows, S.mapping);
+    // The server's rules: an originator must already be a party (the sys admin adds them).
+    return EDMS.importer.preview(st().db, S.table.rows, S.mapping, { createParties: false });
   }
 
   function sel(list, value, attrs) {
@@ -208,7 +209,7 @@
   function runImport(box) {
     var res;
     try {
-      res = EDMS.app.commit(function (db) { return EDMS.importer.apply(db, S.table.rows, S.mapping); });
+      res = EDMS.app.op("importMdl", { rows: S.table.rows, mapping: S.mapping }).result;
     } catch (e) {
       ui.toast((ui.docPanel ? ui.docPanel.friendlyError(e) : String(e && e.message)), "error");
       return;
@@ -248,5 +249,7 @@
     readTable: readTable, duplicateHeaders: duplicateHeaders, targetOptions: targetOptions, errorRowsCsv: errorRowsCsv,
     loadBytes: loadBytes, render: render, state: function () { return S; }
   };
-  if (ui.registerTab) ui.registerTab({ id: "import", label: "Import", render: render, refresh: render, editOnly: true });
+  // The MDL is imported once: the tab goes away when settings.mdlImportedAt is set.
+  if (ui.registerTab) ui.registerTab({ id: "import", label: "Import", render: render, refresh: render, roles: ["dcc"],
+    show: function (s) { return !!s.db && !s.db.settings.mdlImportedAt; } });
 })(typeof window !== "undefined" ? window : globalThis);

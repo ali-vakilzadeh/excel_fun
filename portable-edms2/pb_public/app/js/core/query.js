@@ -17,7 +17,8 @@
       { key: "title", label: "Title", type: "text", group: "doc" },
       { key: "originator", label: "Originator", type: "text", group: "doc" },
       { key: "docClass", label: "Class", type: "text", group: "doc" },
-      { key: "targetFinal", label: "Final Status", type: "text", group: "doc" }
+      { key: "targetFinal", label: "Final Status", type: "text", group: "doc" },
+      { key: "manHours", label: "Man-hours", type: "number", group: "doc" }
     ];
     s.customFields.forEach(function (f) { cat.push({ key: f.id, label: f.label, type: f.type || "text", group: "custom" }); });
     cat.push(
@@ -59,7 +60,7 @@
       var v = {
         docNo: nn(d.docNo), title: nn(d.title),
         originator: d.originatorId ? (partyNames[d.originatorId] || d.originatorId) : null,
-        docClass: nn(d.docClass), targetFinal: nn(d.targetFinal),
+        docClass: nn(d.docClass), targetFinal: nn(d.targetFinal), manHours: typeof d.manHours === "number" ? d.manHours : null,
         "st.rev": st.latestRev ? st.latestRev.rev : null,
         "st.purpose": nn(st.latestPurpose),
         "st.state": st.stateLabel,

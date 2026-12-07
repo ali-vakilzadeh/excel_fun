@@ -1,8 +1,9 @@
-// Settings tab (edit mode only): project name, reviewers A/B, parties, code lists, custom fields,
-// numbering patterns, saved views, backups and a full-database download. Every change is
-// committed on 'change' through EDMS.app.commit; refusals (a code in use, the last reviewer,
-// the last approving result...) are shown next to the control and the control is put back.
-// DOM is touched only inside functions, so the file loads in Node.
+// Settings tab (the DCC's): reviewers A/B, parties, code lists, custom fields, numbering patterns
+// and the person's own saved views. Every change is a server op 'settings.<mutator>' {args}
+// sent on 'change' through EDMS.app.op; refusals (a code in use, the last reviewer, the last
+// approving result...) are shown next to the control and the control is put back. The project
+// name and the progress weights are the sys admin's (Admin tab). DOM is touched only inside
+// functions, so the file loads in Node.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
@@ -53,15 +54,17 @@
     return msg;
   }
 
-  // Runs a change; on a refusal shows it in msgEl (or a toast) and returns false.
-  function change(fn, msgEl) {
+  // Runs settings.<name>(...args) as a server op; on a refusal shows it in msgEl (or a toast)
+  // and returns false.
+  function change(name, args, msgEl) {
     if (msgEl) { ui.clear(msgEl); msgEl.className = "inline-error"; }
-    try { EDMS.app.commit(fn); return true; } catch (e) {
+    try { EDMS.app.op("settings." + name, { args: args }); return true; } catch (e) {
       if (msgEl) msgEl.appendChild(g.document.createTextNode(friendly(e)));
       else ui.toast(friendly(e), "error");
       return false;
     }
   }
+  function addField(label, type, msgEl) { return change("addCustomField", [{ label: label, type: type }], msgEl); }
   function note() { return h("span", { class: "inline-error", role: "alert" }); }
   function section(title, id, children) {
     return h("section", { class: "sec", id: id }, h("h2", null, title), children);
@@ -71,25 +74,16 @@
       onchange: function (e) { onChange(e.target.value, e.target); } }, attrs || {}));
   }
 
-  function projectSection(db) {
-    var msg = note();
-    return section("Project", "set-project", h("div", { class: "toolbar-row" },
-      h("label", { class: "tb-label" }, "Project name"),
-      textInput(db.settings.projectName, "Project name", function (v) {
-        change(function (d) { d.settings.projectName = String(v).trim(); }, msg);
-      }, { style: { width: "28em" } }), msg));
-  }
-
   function reviewersSection(db) {
     var rows = ["A", "B"].map(function (k) {
       var r = db.settings.reviewers[k], msg = note();
       var box = h("input", { type: "checkbox", checked: r.enabled, "aria-label": "Reviewer " + k + " enabled", onchange: function (e) {
         var on = e.target.checked;
-        if (!change(function (d) { EDMS.model.setReviewerEnabled(d, k, on); }, msg)) e.target.checked = !on;
+        if (!change("setReviewerEnabled", [k, on], msg)) e.target.checked = !on;
       } });
       return h("tr", { "data-reviewer": k }, h("td", null, h("strong", null, k)),
         h("td", null, textInput(r.name, "Reviewer " + k + " name", function (v, el) {
-          if (!change(function (d) { EDMS.model.renameReviewer(d, k, v); }, msg)) el.value = db.settings.reviewers[k].name;
+          if (!change("renameReviewer", [k, v], msg)) el.value = db.settings.reviewers[k].name;
         })),
         h("td", null, h("label", null, box, " Reviews documents")), h("td", null, msg));
     });
@@ -106,26 +100,23 @@
     var rows = db.settings.parties.map(function (p) {
       return h("tr", { "data-party": p.id },
         h("td", null, textInput(p.name, "Party name " + p.name, function (v, el) {
-          if (!change(function (d) { EDMS.model.updateParty(d, p.id, { name: v }); }, msg)) el.value = p.name;
+          if (!change("updateParty", [p.id, { name: v }], msg)) el.value = p.name;
         })),
         h("td", null, h("select", { class: "select", "aria-label": "Kind of " + p.name, onchange: function (e) {
           var v = e.target.value;
-          if (!change(function (d) { EDMS.model.updateParty(d, p.id, { kind: v }); }, msg)) e.target.value = p.kind;
+          if (!change("updateParty", [p.id, { kind: v }], msg)) e.target.value = p.kind;
         } }, kinds.map(function (k) { return h("option", { value: k, selected: k === p.kind }, k); }))),
-        h("td", { class: "sub" }, reviewerOf[p.id] ? "Reviewer " + reviewerOf[p.id] : ""),
-        h("td", null, h("button", { type: "button", class: "btn btn-small btn-danger", "aria-label": "Delete party " + p.name, onclick: function () {
-          change(function (d) { EDMS.model.remove(d, "parties", p.id); }, msg);
-        } }, "Delete")));
+        h("td", { class: "sub" }, reviewerOf[p.id] ? "Reviewer " + reviewerOf[p.id] : ""));
     });
     var name = h("input", { type: "text", class: "input", placeholder: "New party name", "aria-label": "New party name" });
     var kind = h("select", { class: "select", "aria-label": "New party kind" }, kinds.map(function (k) { return h("option", { value: k, selected: k === "originator" }, k); }));
     return section("Parties", "set-parties", [
-      h("p", { class: "sub" }, "Originators (vendors, the detail designer), the reviewers' parties and the document controller. A party in use cannot be deleted."),
-      h("table", { class: "reg form-table" }, h("thead", null, h("tr", null, h("th", null, "Name"), h("th", null, "Kind"), h("th", null, ""), h("th", null, ""))),
+      h("p", { class: "sub" }, "Originators (vendors, the detail designer), the reviewers' parties and the document controller. Parties are not deleted: a party's records keep its name."),
+      h("table", { class: "reg form-table" }, h("thead", null, h("tr", null, h("th", null, "Name"), h("th", null, "Kind"), h("th", null, ""))),
         h("tbody", null, rows)),
       h("div", { class: "toolbar-row add-row" }, name, kind, h("button", { type: "button", class: "btn", onclick: function () {
         if (!name.value.trim()) { ui.clear(msg).appendChild(g.document.createTextNode("Type a name first.")); return; }
-        change(function (d) { EDMS.model.add(d, "parties", { name: name.value.trim(), kind: kind.value }); }, msg);
+        change("addParty", [{ name: name.value.trim(), kind: kind.value }], msg);
       } }, "Add party"), msg)]);
   }
 
@@ -135,13 +126,13 @@
       var n = EDMS.model.listUsage(db, key, code);
       return h("span", { class: "chip", "data-code": code }, code, h("span", { class: "sub" }, " " + n),
         h("button", { type: "button", "aria-label": "Remove " + code + " from " + LIST_TITLES[key], onclick: function () {
-          change(function (d) { EDMS.model.removeListValue(d, key, code); }, msg);
+          change("removeListValue", [key, code], msg);
         } }, "×"));
     });
     var add = h("input", { type: "text", class: "input", placeholder: "New code", "aria-label": "New code for " + LIST_TITLES[key], style: { width: "8em" } });
     return h("div", { class: "list-block", "data-list": key }, h("h3", { class: "form-sub" }, LIST_TITLES[key]),
       h("div", { class: "toolbar-row" }, chips, add, h("button", { type: "button", class: "btn btn-small", onclick: function () {
-        change(function (d) { EDMS.model.addListValue(d, key, add.value); }, msg);
+        change("addListValue", [key, add.value], msg);
       } }, "Add"), msg));
   }
 
@@ -150,15 +141,15 @@
     var rows = db.settings.lists.reviewResult.map(function (r) {
       return h("tr", { "data-code": r.code }, h("td", null, h("strong", null, r.code)),
         h("td", null, textInput(r.label, "Label of " + r.code, function (v) {
-          change(function (d) { EDMS.model.updateReviewResult(d, r.code, { label: v }); }, msg);
+          change("updateReviewResult", [r.code, { label: v }], msg);
         })),
         h("td", null, h("label", null, h("input", { type: "checkbox", checked: r.approves, "aria-label": r.code + " counts as approval", onchange: function (e) {
           var on = e.target.checked;
-          if (!change(function (d) { EDMS.model.updateReviewResult(d, r.code, { approves: on }); }, msg)) e.target.checked = !on;
+          if (!change("updateReviewResult", [r.code, { approves: on }], msg)) e.target.checked = !on;
         } }), " counts as approval")),
         h("td", { class: "sub" }, EDMS.model.listUsage(db, "reviewResult", r.code) + " sheets"),
         h("td", null, h("button", { type: "button", class: "btn btn-small btn-danger", "aria-label": "Remove result " + r.code, onclick: function () {
-          change(function (d) { EDMS.model.removeListValue(d, "reviewResult", r.code); }, msg);
+          change("removeListValue", ["reviewResult", r.code], msg);
         } }, "Remove")));
     });
     var code = h("input", { type: "text", class: "input", placeholder: "Code", "aria-label": "New result code", style: { width: "6em" } });
@@ -168,7 +159,7 @@
       h("table", { class: "reg form-table" }, h("tbody", null, rows)),
       h("div", { class: "toolbar-row add-row" }, code, label, h("label", null, approves, " counts as approval"),
         h("button", { type: "button", class: "btn btn-small", onclick: function () {
-          change(function (d) { EDMS.model.addListValue(d, "reviewResult", { code: code.value, label: label.value, approves: approves.checked }); }, msg);
+          change("addListValue", ["reviewResult", { code: code.value, label: label.value, approves: approves.checked }], msg);
         } }, "Add"), msg));
   }
 
@@ -185,20 +176,20 @@
     var rows = fields.map(function (f) {
       return h("tr", { "data-field": f.id }, h("td", { class: "sub" }, f.id),
         h("td", null, textInput(f.label, "Label of " + f.id, function (v, el) {
-          if (!change(function (d) { EDMS.model.updateCustomField(d, f.id, { label: v }); }, msg)) el.value = f.label;
+          if (!change("updateCustomField", [f.id, { label: v }], msg)) el.value = f.label;
         })),
         h("td", null, h("select", { class: "select", "aria-label": "Type of " + f.label, onchange: function (e) {
           var v = e.target.value;
-          change(function (d) { EDMS.model.updateCustomField(d, f.id, { type: v }); }, msg);
+          change("updateCustomField", [f.id, { type: v }], msg);
         } }, EDMS.model.FIELD_TYPES.map(function (t) { return h("option", { value: t, selected: t === (f.type || "text") }, t); }))),
         h("td", null, (f.type === "list") ? textInput((f.options || []).join(", "), "Options of " + f.label, function (v) {
-          change(function (d) { EDMS.model.updateCustomField(d, f.id, { options: parseOptions(v) }); }, msg);
+          change("updateCustomField", [f.id, { options: parseOptions(v) }], msg);
         }, { placeholder: "option 1, option 2" }) : ""),
         h("td", { class: "sub" }, (used[f.id] || 0) + " docs"),
         h("td", null, h("button", { type: "button", class: "btn btn-small btn-danger", "aria-label": "Remove field " + f.label, onclick: function () {
           var n = used[f.id] || 0;
           ui.confirm("Remove the field '" + f.label + "'?" + (n ? " Its values on " + n + " documents are deleted too." : ""), "Remove field").then(function (yes) {
-            if (yes) change(function (d) { EDMS.model.removeCustomField(d, f.id); }, msg);
+            if (yes) change("removeCustomField", [f.id], msg);
           });
         } }, "Remove")));
     });
@@ -209,7 +200,7 @@
       fields.length ? h("table", { class: "reg form-table" }, h("thead", null, h("tr", null, ["Id", "Label", "Type", "Options", "Used", ""].map(function (c) { return h("th", null, c); }))),
         h("tbody", null, rows)) : null,
       h("div", { class: "toolbar-row add-row" }, label, type, h("button", { type: "button", class: "btn", disabled: fields.length >= max, onclick: function () {
-        change(function (d) { EDMS.model.addCustomField(d, { label: label.value, type: type.value }); }, msg);
+        addField(label.value, type.value, msg);
       } }, "Add field"), msg)]);
   }
 
@@ -226,7 +217,7 @@
         onchange: function (e) {
           var p;
           try { p = checkPattern(e.target.value); } catch (x) { return; }   // the message is already shown
-          change(function (d) { d.settings.numbering[n.key] = p; }, msg);
+          change("setNumbering", [n.key, p], msg);
           paint(p);
         } });
       paint(db.settings.numbering[n.key]);
@@ -237,45 +228,28 @@
       h("table", { class: "reg form-table" }, h("tbody", null, rows))]);
   }
 
-  function viewsSection(db) {
-    var views = db.settings.views || [], msg = note();
+  // The person's own saved views (EDMS.app.views, kept in this browser).
+  function viewsSection() {
+    var views = EDMS.app.views.get(), msg = note();
+    function save(list) { EDMS.app.views.set(list); if (containerEl) render(containerEl); }
     function rename(v) {
       ui.prompt({ title: "Rename view", label: "New name", value: v.name, okLabel: "Rename" }).then(function (name) {
         name = name == null ? "" : String(name).trim();
         if (!name || name === v.name) return;
-        if (views.some(function (x) { return x.name === name; })) { ui.clear(msg).appendChild(g.document.createTextNode("A view named '" + name + "' exists.")); return; }
-        change(function (d) { d.settings.views.forEach(function (x) { if (x.name === v.name) x.name = name; }); }, msg);
+        var now = EDMS.app.views.get();
+        if (now.some(function (x) { return x.name === name; })) { ui.clear(msg).appendChild(g.document.createTextNode("A view named '" + name + "' exists.")); return; }
+        save(now.map(function (x) { return x.name === v.name ? Object.assign({}, x, { name: name }) : x; }));
       });
     }
-    return section("Saved views", "set-views", [
+    return section("My saved views", "set-views", [
+      h("p", { class: "sub" }, "Your views are kept in this browser; other people have their own."),
       views.length ? h("ul", { class: "plain-list" }, views.map(function (v) {
         return h("li", null, h("strong", null, v.name), h("span", { class: "sub" }, " " + (v.groupKeys || []).length + " grouping levels, " + (v.filters || []).length + " filters "),
           h("button", { type: "button", class: "btn btn-small", onclick: function () { rename(v); } }, "Rename"),
           h("button", { type: "button", class: "btn btn-small btn-danger", onclick: function () {
-            change(function (d) { d.settings.views = d.settings.views.filter(function (x) { return x.name !== v.name; }); }, msg);
+            save(EDMS.app.views.get().filter(function (x) { return x.name !== v.name; }));
           } }, "Delete"));
       })) : h("p", { class: "sub" }, "No saved views. Save one from the Register tab."), msg]);
-  }
-
-  function dataSection(db) {
-    var a = st().adapter;
-    var info = h("p", { id: "backup-info" });
-    if (a && a.kind === "download") info.appendChild(g.document.createTextNode("Download mode: no backups are made here. Keep the downloaded data.js copies."));
-    else if (a && a.listBackups && a.dirHandle) {
-      info.appendChild(g.document.createTextNode("Backups: folder " + (a.dirHandle.name || "") + "/data/backups …"));
-      a.listBackups().then(function (names) {
-        ui.clear(info).appendChild(g.document.createTextNode("Backups: " + names.length + " in " + (a.dirHandle.name || "the project folder") + "/data/backups" +
-          (names.length ? " (newest " + names[names.length - 1] + "). The first save of each day makes one; the newest 30 are kept." : ".")));
-      }, function (e) { ui.clear(info).appendChild(g.document.createTextNode("Backups: could not list them (" + ((e && e.message) || e) + ").")); });
-    } else info.appendChild(g.document.createTextNode("Backups: data/backups next to data.js."));
-    var msg = note();
-    return section("Data and backups", "set-data", [info,
-      h("div", { class: "toolbar-row" }, h("button", { type: "button", class: "btn", id: "btn-download-db", onclick: function () {
-        ui.clear(msg);
-        var d = new EDMS.storage.DownloadAdapter({ dataUrl: st().dataUrl, download: function (name, text) { ui.download(name, text, "text/javascript;charset=utf-8"); } });
-        d.save(db).then(function () { ui.toast("Downloaded data.js (the whole database as it is now, saved or not).", "info"); },
-          function (e) { msg.appendChild(g.document.createTextNode((e && e.message) || String(e))); });
-      } }, "Download full database"), msg)]);
   }
 
   function render(container) {
@@ -285,10 +259,10 @@
     var keep = old ? old.scrollTop : 0;
     ui.clear(container);
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Settings" },
-      h("strong", null, "Settings"), h("span", { class: "sub" }, "Changes are saved like any other edit.")));
+      h("strong", null, "Settings"), h("span", { class: "sub" }, "Each change is saved to the server at once.")));
     var scroll = h("div", { class: "view-scroll settings" },
-      projectSection(db), reviewersSection(db), partiesSection(db), listsSection(db), fieldsSection(db),
-      numberingSection(db), viewsSection(db), dataSection(db));
+      reviewersSection(db), partiesSection(db), listsSection(db), fieldsSection(db),
+      numberingSection(db), viewsSection());
     container.appendChild(scroll);
     scroll.scrollTop = keep;
   }
@@ -301,6 +275,7 @@
     render(container);
   }
 
-  ui.settings = { numberingPreview: numberingPreview, checkPattern: checkPattern, parseOptions: parseOptions, render: render, refresh: refresh };
-  if (ui.registerTab) ui.registerTab({ id: "settings", label: "Settings", render: render, refresh: refresh, editOnly: true });
+  ui.settings = { numberingPreview: numberingPreview, checkPattern: checkPattern, parseOptions: parseOptions, render: render, refresh: refresh,
+    change: change, addField: addField };
+  if (ui.registerTab) ui.registerTab({ id: "settings", label: "Settings", render: render, refresh: refresh, roles: ["dcc"] });
 })(typeof window !== "undefined" ? window : globalThis);

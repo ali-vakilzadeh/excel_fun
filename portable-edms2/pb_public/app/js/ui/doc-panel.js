@@ -1,6 +1,6 @@
-// Document side panel: header (doc no, title, status, ball, days), fields (editable in edit
-// mode, saved through EDMS.app.commit), history timeline grouped by revision with file links,
-// Add revision, New document, Delete document. DOM is touched only inside functions.
+// Document side panel: header (doc no, title, status, ball, days), fields (editable by the DCC,
+// saved as server ops through EDMS.app.op), history timeline grouped by revision with file
+// links, Add revision, New document, Delete document. DOM is touched only inside functions.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
@@ -8,7 +8,6 @@
 
   var RANK = { REV: 0, TR_IN: 1, RPL: 2, CRS: 3, TR_OUT: 4 };
   var TYPE_LABEL = { REV: "Revision", TR_IN: "TR in", TR_OUT: "TR out", CRS: "Comments", RPL: "Reply" };
-  var BACKSLASH = String.fromCharCode(92);
 
   // ---- pure helpers (tested in Node) -----------------------------------------------
   function partyName(db, id) { return id ? EDMS.model.partyName(db, id) : ""; }
@@ -32,7 +31,9 @@
       var gr = group(r.id);
       gr.rev = r.rev; gr.date = r.date; gr.purpose = r.purpose || "";
       var tin = r.trInId ? trById[r.trInId] : null;
-      gr.events.push({ date: r.date, type: "REV", number: "Rev " + r.rev, party: tin ? partyName(db, tin.fromId) : "", result: r.purpose || "", file: (r.files && r.files[0] && r.files[0].path) || null });
+      var files = Array.isArray(r.files) ? r.files.filter(function (f) { return f && f.path; }) : [];
+      gr.events.push({ date: r.date, type: "REV", number: "Rev " + r.rev, party: tin ? partyName(db, tin.fromId) : "", result: r.purpose || "",
+        file: files.length ? files[0].path : null, files: files.map(function (f) { return { path: f.path, name: f.name || "" }; }) });
     });
     function revGroup(revId) { return group(revIds[revId] ? revId : null); }
     db.transmittals.forEach(function (t) {
@@ -71,22 +72,6 @@
 
   function timelineCount(tl) {
     return tl.reduce(function (n, gr) { return n + gr.events.length; }, 0);
-  }
-
-  // A file path from the data becomes a link only if it is relative or http(s)/file.
-  function fileHref(path) {
-    if (path == null) return null;
-    var s = String(path).trim().split(BACKSLASH).join("/");
-    if (!s) return null;
-    var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s);
-    if (scheme) {
-      var sc = scheme[1].toLowerCase();
-      if (sc.length === 1) return "file:///" + encodeURI(s);           // C:/files/x.pdf
-      if (sc !== "http" && sc !== "https" && sc !== "file") return null;
-      return s;
-    }
-    if (s.slice(0, 2) === "//") return "file:" + encodeURI(s);      // //server/share/x.pdf
-    return encodeURI(s);
   }
 
   // ---- panel state -----------------------------------------------------------------------
@@ -146,11 +131,35 @@
     return msg.replace(/^docNo /, "Doc No ");
   }
 
-  function tryCommit(fn) {
-    try { return { ok: true, value: EDMS.app.commit(fn) }; } catch (e) {
+  // Runs a server op: applied here at once, then saved (EDMS.app.op). A refusal by the local
+  // run is shown as a toast; one by the server is shown by the controller.
+  function tryOp(name, args) {
+    try { var r = EDMS.app.op(name, args); return { ok: true, value: r.result, saved: r.saved }; } catch (e) {
       ui.toast(friendlyError(e), "error");
       return { ok: false };
     }
+  }
+
+  // A built-in field's value as stored: blank is null (the title stays text), man-hours a number.
+  function fieldValue(key, value) {
+    if (value === "" && key !== "title" && key !== "docNo") return null;
+    if (key === "manHours") return Number(value);
+    return value;
+  }
+
+  // Saves one field. seen holds the record as this panel last showed it: its values of the
+  // patched keys go as base (the server refuses the edit if someone changed them since), and
+  // it takes the new values once the change is applied, so a second edit is not refused.
+  function saveField(docId, seen, spec, value) {
+    var patch = {};
+    if (spec.custom) { patch.custom = {}; patch.custom[spec.key] = value; }
+    else patch[spec.key] = fieldValue(spec.key, value);
+    var r = tryOp("record.update", { coll: "documents", id: docId, patch: patch, base: ui.baseFor(seen, patch) });
+    if (r.ok) {
+      var now = EDMS.model.get(st().db, "documents", docId);
+      Object.keys(patch).forEach(function (k) { seen[k] = now && now[k] !== undefined ? JSON.parse(JSON.stringify(now[k])) : null; });
+    }
+    return r;
   }
 
   // ---- fields --------------------------------------------------------------------------
@@ -175,7 +184,8 @@
       { key: "title", label: "Title", kind: "text", value: d.title || "" },
       { key: "originatorId", label: "Originator", kind: "list", value: d.originatorId || "", options: parties, display: partyName(db, d.originatorId) },
       { key: "docClass", label: "Class", kind: "list", value: d.docClass || "", options: [{ value: "VD", label: "VD (vendor)" }, { value: "DD", label: "DD (design)" }] },
-      { key: "targetFinal", label: "Final status", kind: "list", value: d.targetFinal || "", options: s.lists.finalStatus.map(function (x) { return { value: x, label: x }; }) }
+      { key: "targetFinal", label: "Final status", kind: "list", value: d.targetFinal || "", options: s.lists.finalStatus.map(function (x) { return { value: x, label: x }; }) },
+      { key: "manHours", label: "Man-hours", kind: "number", value: typeof d.manHours === "number" ? String(d.manHours) : "" }
     ];
     s.customFields.forEach(function (f) {
       var v = d.custom && d.custom[f.id] != null ? String(d.custom[f.id]) : "";
@@ -195,14 +205,12 @@
 
   function fieldsSection(db, d) {
     var dl = h("dl", { class: "fields" });
+    var seen = JSON.parse(JSON.stringify(d));
     fieldSpecs(db, d).forEach(function (spec) {
       dl.appendChild(h("dt", null, spec.label));
       if (!editing()) { dl.appendChild(h("dd", null, spec.display != null ? spec.display : spec.value)); return; }
       dl.appendChild(h("dd", null, inputFor(spec, function (e) {
-        var v = e.target.value;
-        var patch = {};
-        if (spec.custom) { patch.custom = {}; patch.custom[spec.key] = v; } else patch[spec.key] = v === "" && spec.key !== "title" ? null : v;
-        var r = tryCommit(function (db2) { return EDMS.model.update(db2, "documents", d.id, patch); });
+        var r = saveField(d.id, seen, spec, e.target.value);
         if (!r.ok) render(); else renderHead();
       })));
     });
@@ -210,11 +218,13 @@
   }
 
   // ---- timeline ----------------------------------------------------------------------------
-  function fileLink(path) {
-    if (!path) return null;
-    var href = fileHref(path);
-    if (!href) return h("span", { class: "file-missing" }, " " + path);
-    return [" ", h("a", { href: href, target: "_blank", rel: "noopener" }, "file")];
+  // Revisions list their files by name; other records link their one file as 'file'.
+  function eventFiles(ev) {
+    if (ev.files && ev.files.length) {
+      return h("span", { class: "tl-files" }, ev.files.map(function (f) { return [" ", ui.fileLink(f.path, f.name || null)]; }));
+    }
+    if (!ev.file) return null;
+    return [" ", ui.fileLink(ev.file, ui.fileTarget(ev.file) ? "file" : null)];
   }
 
   function timelineSection(db, docId) {
@@ -228,7 +238,7 @@
         h("ul", { class: "timeline" }, gr.events.map(function (ev) {
           var parts = [ev.date, ev.number, ev.party, ev.result].filter(function (x) { return x; });
           return h("li", { class: "tl-event" + (ev.date > asOf ? " future" : ""), "data-type": ev.type },
-            h("span", { class: "tl-type" }, TYPE_LABEL[ev.type] || ev.type), h("span", null, parts.join(" · "), fileLink(ev.file)));
+            h("span", { class: "tl-type" }, TYPE_LABEL[ev.type] || ev.type), h("span", null, parts.join(" · "), eventFiles(ev)));
         }))));
     });
     return h("section", null, h("h3", null, "History"), list);
@@ -239,7 +249,7 @@
     var db = st().db;
     var rev = h("input", { type: "text", class: "input", "aria-label": "Revision" });
     var purpose = h("select", { class: "select", "aria-label": "Issue purpose" }, optionList(db.settings.lists.issuePurpose.map(function (x) { return { value: x, label: x }; }), ""));
-    var date = h("input", { type: "date", class: "input", value: EDMS.util.today(), "aria-label": "Date" });
+    var date = h("input", { type: "date", class: "input", value: st().today || EDMS.util.today(), "aria-label": "Date" });
     var file = h("input", { type: "text", class: "input", placeholder: "files/...", "aria-label": "File path" });
     function row(label, input) { return h("div", { class: "row" }, h("label", { class: "field-label" }, label), input); }
     ui.modal({
@@ -247,9 +257,7 @@
       body: h("div", null, h("p", { class: "tb-label" }, "For a revision that came without a transmittal. Revisions received on a transmittal are entered on the Transmittals tab."),
         row("Revision", rev), row("Issue purpose", purpose), row("Date", date), row("File (optional)", file)),
       actions: [{ label: "Cancel" }, { label: "Add revision", primary: true, onClick: function (closeModal) {
-        var r = tryCommit(function (db2) {
-          return EDMS.actions.addRevisionOnly(db2, { docId: d.id, rev: rev.value, purpose: purpose.value, date: date.value, file: file.value.trim() || null });
-        });
+        var r = tryOp("v1.addRevisionOnly", { docId: d.id, rev: rev.value, purpose: purpose.value, date: date.value, file: file.value.trim() || null });
         if (r.ok) { closeModal(); ui.toast("Added Rev " + r.value.rev + ".", "info"); }
       } }]
     });
@@ -258,7 +266,7 @@
   function deleteDoc(d) {
     ui.confirm("Delete document " + d.docNo + "? This cannot be undone.", "Delete document").then(function (yes) {
       if (!yes) return;
-      var r = tryCommit(function (db2) { EDMS.model.remove(db2, "documents", d.id); });
+      var r = tryOp("record.remove", { coll: "documents", id: d.id });
       if (r.ok) { ui.toast("Deleted " + d.docNo + ".", "info"); close(); }
     });
   }
@@ -305,9 +313,10 @@
     p.appendChild(h("section", { class: "panel-actions" },
       h("button", { type: "button", class: "btn btn-primary", onclick: function () {
         var rec = {};
-        Object.keys(inputs).forEach(function (k) { var v = inputs[k].value; rec[k] = v === "" && k !== "title" && k !== "docNo" ? null : v; });
-        var r = tryCommit(function (db2) { return EDMS.model.add(db2, "documents", rec); });
-        if (r.ok) EDMS.bus.emit("doc:open", { docId: r.value.id });
+        Object.keys(inputs).forEach(function (k) { rec[k] = fieldValue(k, inputs[k].value); });
+        var r = tryOp("addDocument", rec);
+        // The server gives the document its own id: open it by number once it is saved.
+        if (r.ok) r.saved.then(function (ok) { if (ok) openByNo(r.value.docNo); });
       } }, "Create document"),
       h("button", { type: "button", class: "btn", onclick: close }, "Cancel")));
     if (inputs.docNo) inputs.docNo.focus();
@@ -354,6 +363,6 @@
 
   ui.docPanel = {
     open: open, openByNo: openByNo, openNew: openNew, close: close,
-    timeline: timeline, timelineCount: timelineCount, fileHref: fileHref, friendlyError: friendlyError
+    timeline: timeline, timelineCount: timelineCount, friendlyError: friendlyError, saveField: saveField
   };
 })(typeof window !== "undefined" ? window : globalThis);

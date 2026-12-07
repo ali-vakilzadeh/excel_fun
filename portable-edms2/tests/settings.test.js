@@ -33,3 +33,15 @@ test("settings.parseOptions: comma-separated list options, trimmed, blanks and r
   assert.deepStrictEqual(plain(S.parseOptions(" 100, 200 ,,100, 300 ")), ["100", "200", "300"]);
   assert.deepStrictEqual(plain(S.parseOptions("")), []);
 });
+
+test("settings: Add field is the server op settings.addCustomField with the label; a refusal returns false", () => {
+  const { E, db, S } = world();
+  const calls = [], toasts = [];
+  E.ui.toast = (m) => toasts.push(m);
+  E.app = { state: { db }, op(name, args) { calls.push([name, plain(args)]); return { result: null, saved: Promise.resolve(true) }; } };
+  assert.equal(S.addField("Area", "text"), true);
+  assert.deepStrictEqual(calls, [["settings.addCustomField", { args: [{ label: "Area", type: "text" }] }]]);
+  E.app.op = () => { const e = new Error("A field named 'Area' exists"); e.code = "DUPLICATE"; throw e; };
+  assert.equal(S.change("addCustomField", [{ label: "Area", type: "text" }]), false);
+  assert.deepStrictEqual(toasts, ["A field named 'Area' exists"]);
+});

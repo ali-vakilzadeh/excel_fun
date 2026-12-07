@@ -1,7 +1,7 @@
 // Register tab: group-by (4 levels), filter chips, search, as-of date, column chooser,
 // saved views, exports, and the grouped table. Everything is built from EDMS.query.
-// View state is kept per browser in localStorage ('edms.view|' + page path), never in data.js;
-// saved views (settings.views) live in the data and are written by the editor.
+// View state is kept per browser in localStorage ('edms.view|' + page path), never in the data;
+// saved views are each person's own, kept in this browser (EDMS.app.views).
 // URL params group=, filter= (repeatable), search=, asof= override the stored view at boot.
 (function (g) {
   "use strict";
@@ -71,7 +71,7 @@
   var openKeysSig = "";
   var activeViewName = "";
   var selectedDocId = null;
-  var ticked = new Set();     // doc ids ticked in edit mode (row checkboxes); survives re-renders
+  var ticked = new Set();     // doc ids ticked by the DCC (row checkboxes); survives re-renders
   var lastRows = [];          // rows of the current render (for 'tick all shown')
   var renderToken = 0;
   var searchTimer = null;
@@ -428,7 +428,7 @@
   }
 
   function viewsBar() {
-    var views = st().db.settings.views || [];
+    var views = EDMS.app.views.get();
     var box = h("div", { class: "tb-group" });
     if (views.length) {
       var sel = h("select", { class: "select", "aria-label": "Saved views", onchange: function (e) {
@@ -442,15 +442,15 @@
       }));
       box.appendChild(sel);
     }
-    if (st().mode === "edit") {
+    if (st().user) {
       box.appendChild(h("button", { type: "button", class: "btn btn-small", onclick: saveViewDialog }, "Save view"));
       if (activeViewName) {
         box.appendChild(h("button", { type: "button", class: "btn btn-small btn-danger", onclick: function () {
           var name = activeViewName;
-          ui.confirm("Delete the saved view '" + name + "' for everyone?", "Delete view").then(function (yes) {
+          ui.confirm("Delete your saved view '" + name + "'?", "Delete view").then(function (yes) {
             if (!yes) return;
-            EDMS.app.commit(function (db) { db.settings.views = db.settings.views.filter(function (x) { return x.name !== name; }); });
             activeViewName = "";
+            EDMS.app.views.set(EDMS.app.views.get().filter(function (x) { return x.name !== name; }));
           });
         } }, "Delete view"));
       }
@@ -459,17 +459,15 @@
   }
 
   function saveViewDialog() {
-    ui.prompt({ title: "Save view", label: "Everyone who opens the register can pick this view. A view with the same name is replaced.",
+    ui.prompt({ title: "Save view", label: "Your views are kept in this browser. A view with the same name is replaced.",
       value: activeViewName, okLabel: "Save view" }).then(function (name) {
       name = name == null ? "" : String(name).trim();
       if (!name) return;
       var v = { name: name, groupKeys: view.groupKeys.slice(), filters: JSON.parse(JSON.stringify(view.filters)), columns: view.columns.slice() };
-      EDMS.app.commit(function (db) {
-        var list = db.settings.views.filter(function (x) { return x.name !== name; });
-        list.push(v);
-        db.settings.views = list;
-      });
+      var list = EDMS.app.views.get().filter(function (x) { return x.name !== name; });
+      list.push(v);
       activeViewName = name;
+      EDMS.app.views.set(list);
       ui.toast("Saved view '" + name + "'.", "info");
     });
   }
@@ -551,6 +549,10 @@
     }
   });
   EDMS.bus.on("doc:closed", function () { selectedDocId = null; });
+  // A saved view added or deleted: repaint the views menu.
+  EDMS.bus.on("views:changed", function () {
+    if (els.container && g.document && ui.shell && ui.shell.currentTab() === "register") render(els.container);
+  });
 
   ui.register = {
     DEFAULT_COLUMNS: DEFAULT_COLUMNS, OPS: OPS,

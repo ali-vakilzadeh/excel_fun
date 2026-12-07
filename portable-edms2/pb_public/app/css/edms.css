@@ -236,3 +236,8 @@ table.reg.form-table td { vertical-align: middle; max-width: none; }
 .login-error { color: var(--late); min-height: 1.4em; margin: 0 0 8px; }
 .login-error .btn { margin-left: 8px; }
 .login-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---- v2 header: who is logged in, the stale-data flag ---- */
+.hdr .who { font-size: 13px; opacity: .9; white-space: nowrap; }
+.hdr .btn-stale { background: var(--signal); color: var(--ink); border-color: var(--signal); font-weight: 600; }
+.file-link { word-break: break-all; }

@@ -156,6 +156,64 @@
   var gate = g.document && g.document.addEventListener ? pointerGate(g.document, function (fn, ms) { return setTimeout(fn, ms); }) : null;
   function afterPointer(fn) { if (gate) gate(fn); else fn(); }
 
+  // ---- file links ------------------------------------------------------------------------
+  // What a stored path points at: a file kept by the server ({kind:'server', path}), a web link
+  // ({kind:'web', href}), or null (blank, or a drive/share/file: path a web page cannot open).
+  var BACKSLASH = String.fromCharCode(92);
+  function fileTarget(path) {
+    if (path == null) return null;
+    var raw = String(path).trim();
+    if (!raw) return null;
+    var s = raw.split(BACKSLASH).join("/");
+    var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+    if (scheme) {
+      var sc = scheme[1].toLowerCase();
+      if (sc === "http" || sc === "https") return { kind: "web", href: s };
+      return null;                                   // C:/..., file:, mailto:, javascript: ...
+    }
+    if (s.slice(0, 2) === "//" || s.charAt(0) === "/") return null;   // //server/share, /abs
+    return { kind: "server", path: raw };
+  }
+
+  // Opens a server file in a new tab. The tab is opened at once (inside the click, so the
+  // browser allows it) and pointed at the file when its short-lived link arrives.
+  function openFile(path) {
+    var t = fileTarget(path);
+    if (!t) return Promise.resolve(false);
+    if (t.kind === "web") { g.open(t.href, "_blank", "noopener"); return Promise.resolve(true); }
+    var w = g.open("about:blank", "_blank");
+    return Promise.resolve().then(function () { return EDMS.http.fileUrl(t.path); }).then(function (url) {
+      if (w) { try { w.opener = null; } catch (e) { /* some browsers lock it */ } w.location.href = url; }
+      else g.location.assign(url);
+      return true;
+    }, function (e) {
+      if (w) w.close();
+      toast("Could not open the file: " + ((e && e.message) || e), "error");
+      return false;
+    });
+  }
+
+  // A link for a stored path: label (default the file name) that opens it; plain text when
+  // the browser cannot open it.
+  function fileLink(path, label) {
+    var t = fileTarget(path);
+    var name = label || String(path == null ? "" : path).split(BACKSLASH).join("/").split("/").pop();
+    if (!t) return h("span", { class: "file-missing", title: "Open this from Windows Explorer" }, String(path == null ? "" : path));
+    return h("a", { href: t.kind === "web" ? t.href : "#", class: "file-link", target: "_blank", rel: "noopener",
+      onclick: function (e) { e.preventDefault(); openFile(path); } }, name);
+  }
+
+  // The previous values of a patch's keys, for record.update's stale-copy check.
+  function baseFor(rec, patch) {
+    var base = {};
+    Object.keys(patch || {}).forEach(function (k) { base[k] = rec && rec[k] !== undefined ? rec[k] : null; });
+    return JSON.parse(JSON.stringify(base));
+  }
+
+  ui.fileTarget = fileTarget;
+  ui.openFile = openFile;
+  ui.fileLink = fileLink;
+  ui.baseFor = baseFor;
   ui.h = h;
   ui.clear = clear;
   ui.pointerGate = pointerGate;

@@ -1,7 +1,8 @@
 // Sheets tab: comment sheet (CRS) and reply sheet (RPL) registers. A comment sheet is open when
-// its result does not count as approval and no reply sheet answers it. In edit mode a row opens
-// an edit dialog (date, result, file) with Delete; deleting a CRS that a reply answers is refused
-// by the model (IN_USE). DOM is touched only inside functions, so the file loads in Node.
+// its result does not count as approval and no reply sheet answers it. For the DCC a row opens
+// an edit dialog (date, result, file) with Delete, saved as server ops (record.update with the
+// previous values as base, record.remove); deleting a CRS that a reply answers is refused by the
+// model (IN_USE). DOM is touched only inside functions, so the file loads in Node.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
@@ -71,10 +72,14 @@
   function h() { return ui.h.apply(null, arguments); }
   function editing() { return st().mode === "edit"; }
   function friendly(e) { return ui.docPanel ? ui.docPanel.friendlyError(e) : String((e && e.message) || e); }
-  function fileCell(path) {
-    if (!path) return "";
-    var href = ui.docPanel ? ui.docPanel.fileHref(path) : null;
-    return href ? h("a", { href: href, target: "_blank", rel: "noopener" }, path) : path;
+  function fileCell(path) { return path ? ui.fileLink(path) : ""; }
+
+  // The two changes a sheet takes, as server ops (they throw the local run's refusal).
+  function removeSheet(coll, rec) {
+    return EDMS.app.op("record.remove", { coll: coll, id: rec.id });
+  }
+  function saveSheet(coll, rec, patch) {
+    return EDMS.app.op("record.update", { coll: coll, id: rec.id, patch: patch, base: ui.baseFor(rec, patch) });
   }
 
   function render(container) {
@@ -154,7 +159,7 @@
           ui.confirm("Delete " + rec.number + "? This cannot be undone.", "Delete").then(function (yes) {
             if (!yes) return;
             try {
-              EDMS.app.commit(function (db2) { EDMS.model.remove(db2, coll, rec.id); });
+              removeSheet(coll, rec);
               close();
               ui.toast("Deleted " + rec.number + ".", "info");
             } catch (e) {
@@ -166,7 +171,7 @@
         { label: "Save", primary: true, onClick: function (close) {
           try {
             var patch = kind === "crs" ? crsPatch(db, { date: date.value, result: result.value, file: file.value }) : rplPatch({ date: date.value, file: file.value });
-            EDMS.app.commit(function (db2) { return EDMS.model.update(db2, coll, rec.id, patch); });
+            saveSheet(coll, rec, patch);
           } catch (e) { showError(friendly(e)); return; }
           close();
           ui.toast("Saved " + rec.number + ".", "info");
@@ -175,6 +180,7 @@
     });
   }
 
-  ui.sheets = { crsRows: crsRows, rplRows: rplRows, crsPatch: crsPatch, rplPatch: rplPatch, render: render };
-  if (ui.registerTab) ui.registerTab({ id: "sheets", label: "Sheets", render: render, refresh: render });
+  ui.sheets = { crsRows: crsRows, rplRows: rplRows, crsPatch: crsPatch, rplPatch: rplPatch, render: render,
+    removeSheet: removeSheet, saveSheet: saveSheet };
+  if (ui.registerTab) ui.registerTab({ id: "sheets", label: "Sheets", render: render, refresh: render, roles: ["dcc", "agent", "client", "viewer", "sysadmin"] });
 })(typeof window !== "undefined" ? window : globalThis);

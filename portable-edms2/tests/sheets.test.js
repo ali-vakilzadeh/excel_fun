@@ -59,3 +59,16 @@ test("sheets: crsPatch/rplPatch check the edit before it is committed", () => {
   t.M.update(t.db, "commentSheets", t.cB[0].id, t.S.crsPatch(t.db, { date: "2026-01-22", result: "AP", file: "" }));
   assert.equal(t.db.commentSheets.find((c) => c.id === t.cB[0].id).result, "AP");
 });
+
+test("sheets: delete is record.remove and save is record.update with the previous values as base", () => {
+  const t = world();
+  const calls = [];
+  t.E.app = { state: { db: t.db }, op(name, args) { calls.push([name, plain(args)]); return { result: null, saved: Promise.resolve(true) }; } };
+  const crs = t.cA[0];
+  t.S.removeSheet("commentSheets", crs);
+  t.S.saveSheet("commentSheets", crs, { date: "2026-01-22", result: "AP" });
+  assert.deepStrictEqual(calls, [
+    ["record.remove", { coll: "commentSheets", id: crs.id }],
+    ["record.update", { coll: "commentSheets", id: crs.id, patch: { date: "2026-01-22", result: "AP" }, base: { date: "2026-01-20", result: "AN" } }]
+  ]);
+});

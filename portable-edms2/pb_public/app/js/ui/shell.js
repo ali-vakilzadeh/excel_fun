@@ -1,10 +1,17 @@
-// Shell: header (project, mode, Edit/Done/Save/Reload, save status), conflict and error
-// banners, tab bar, view switching, and the dialogs the controller asks for
-// (askUserName, lockHeld, showError). DOM is touched only inside functions.
+// Shell: header (project name, who is logged in, Change PIN, Log out, save status, the
+// 'New changes - Reload' flag), the error banner, the tab bar (tabs per role), view switching
+// and the error dialog. DOM is touched only inside functions, so the file loads in Node.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
   var ui = EDMS.ui = EDMS.ui || {};
+
+  var ROLE_LABEL = {
+    sysadmin: "Sys admin", dcc: "Document controller", vendor: "Vendor",
+    agent: "Review agent", client: "Client", viewer: "Viewer"
+  };
+  var DEFAULT_TAB = "register";
+  var ORDER = ["dashboard", "register", "transmittals", "sheets", "import", "settings", "admin"];
 
   var tabs = [];
   var current = null;
@@ -14,25 +21,36 @@
   function app() { return EDMS.app; }
   function st() { return EDMS.app.state; }
 
-  // registerTab({id, label, render(container) -> optional Promise, refresh?(container), editOnly?})
+  // ---- pure helpers (tested in Node) -----------------------------------------------------
+  function roleLabel(role) { return ROLE_LABEL[role] || String(role || ""); }
+
+  // A tab is shown when the user's role is in tab.roles (no roles: every role) and tab.show(state),
+  // if given, says yes.
+  function tabVisible(tab, state) {
+    var role = state && state.user ? state.user.role : null;
+    if (!role) return false;
+    if (tab.roles && tab.roles.indexOf(role) < 0) return false;
+    if (tab.show) { try { return !!tab.show(state); } catch (e) { return false; } }
+    return true;
+  }
+
+  // registerTab({id, label, render(container) -> optional Promise, refresh?(container), roles?, show?(state)})
   ui.registerTab = function (tab) {
     tabs = tabs.filter(function (t) { return t.id !== tab.id; });
     tabs.push(tab);
   };
+  function rank(t) { var i = ORDER.indexOf(t.id); return i < 0 ? ORDER.length : i; }
   function visibleTabs() {
-    return tabs.filter(function (t) { return !t.editOnly || st().mode === "edit"; });
+    var s = st();
+    return tabs.filter(function (t) { return tabVisible(t, s); }).sort(function (a, b) { return rank(a) - rank(b); });
   }
   function findTab(id) {
     var list = visibleTabs();
-    return list.filter(function (t) { return t.id === id; })[0] || list[0] || null;
+    return list.filter(function (t) { return t.id === id; })[0] ||
+      list.filter(function (t) { return t.id === DEFAULT_TAB; })[0] || list[0] || null;
   }
 
   // ---- header -----------------------------------------------------------------------
-  function localTime(iso) {
-    var d = iso ? new Date(iso) : null;
-    return d && !isNaN(d.getTime()) ? d.toLocaleString() : "unknown time";
-  }
-
   function runAction(btn, fn) {
     btn.disabled = true;
     Promise.resolve().then(fn).then(function () { btn.disabled = false; }, function (e) {
@@ -44,58 +62,28 @@
   function renderHeader() {
     var h = ui.h, s = st(), hdr = $("hdr");
     if (!hdr) return;
-    var editing = s.mode === "edit";
-    var download = s.adapter && s.adapter.kind === "download";
-    g.document.body.setAttribute("data-mode", s.mode);
+    g.document.body.setAttribute("data-mode", s.mode || "read");
+    g.document.body.setAttribute("data-role", s.user ? s.user.role : "");
     var buttons = [];
-    // Edit always opens data/data.js of the picked folder, so a page showing another data file
-    // (?data=, e.g. demo.html) offers no Edit: it would switch to a different project.
-    var otherFile = !!s.dataUrl && s.dataUrl !== "data/data.js";
-    if (s.db) {
-      if (!editing) {
-        if (!otherFile) {
-          buttons.push(h("button", { type: "button", class: "btn btn-edit", id: "btn-edit",
-            onclick: function (e) { runAction(e.currentTarget, app().enterEdit); } }, "Edit"));
-        }
-      } else {
-        if (download || s.dirty) {
-          buttons.push(h("button", { type: "button", class: "btn", id: "btn-save",
-            onclick: function (e) { runAction(e.currentTarget, app().save); } }, download ? "Save (download)" : "Save now"));
-        }
-        buttons.push(h("button", { type: "button", class: "btn btn-done", id: "btn-done",
-          onclick: function (e) { runAction(e.currentTarget, app().doneEditing); } }, "Done editing"));
+    if (s.user) {
+      if (s.stale) {
+        buttons.push(h("button", { type: "button", class: "btn btn-stale", id: "btn-reload",
+          title: "Someone saved changes while you had a form open",
+          onclick: function (e) { runAction(e.currentTarget, app().reload); } }, "New changes – Reload"));
       }
-      buttons.push(h("button", { type: "button", class: "btn", id: "btn-reload",
-        onclick: function (e) { runAction(e.currentTarget, app().reload); } }, "Reload"));
+      buttons.push(h("span", { class: "who", id: "who" }, (s.user.name || s.user.username) + " · " + roleLabel(s.user.role)));
+      buttons.push(h("button", { type: "button", class: "btn", id: "btn-pin",
+        onclick: function (e) { runAction(e.currentTarget, function () { return ui.login.changePin(false); }); } }, "Change PIN"));
+      buttons.push(h("button", { type: "button", class: "btn", id: "btn-logout",
+        onclick: function (e) { runAction(e.currentTarget, app().logout); } }, "Log out"));
     }
-    var badge = editing
-      ? h("span", { class: "mode-badge mode-edit" }, "Editing as " + s.userName + (download ? " (download mode)" : ""))
-      : h("span", { class: "mode-badge mode-read" }, otherFile ? "Read-only – viewing " + s.dataUrl : "Read-only");
-    var statusText = app().statusText(s.status);
     ui.clear(hdr);
     hdr.appendChild(h("div", { class: "hdr-title" },
       h("span", { class: "brand" }, "PortableEDMS"),
       h("span", { class: "project", id: "project-name" }, s.db ? (s.db.settings.projectName || "Untitled project") : "")));
     hdr.appendChild(h("div", { class: "hdr-actions" },
-      h("span", { class: "save-status status-" + s.status.kind, id: "save-status", role: "status" }, statusText),
-      badge, buttons));
-    renderBanner();
-  }
-
-  function renderBanner() {
-    var h = ui.h, s = st(), el = $("banner");
-    if (!el) return;
-    ui.clear(el);
-    if (!s.conflict) { el.hidden = true; return; }
-    var who = s.conflict.holder && s.conflict.holder.user;
-    var msg = s.conflict.code === "LOCK_LOST"
-      ? (who || "Someone else") + " has taken over editing. Your latest changes are not saved."
-      : "Someone else saved the data file after you loaded it. Your latest changes are not saved.";
-    el.hidden = false;
-    el.className = "banner banner-conflict";
-    el.appendChild(h("span", null, msg + " Reload to see their version (your unsaved changes are dropped), or download your version first."));
-    el.appendChild(h("button", { type: "button", class: "btn", onclick: function (e) { runAction(e.currentTarget, app().downloadMine); } }, "Download my version"));
-    el.appendChild(h("button", { type: "button", class: "btn btn-primary", onclick: function (e) { runAction(e.currentTarget, app().reload); } }, "Reload"));
+      h("span", { class: "save-status status-" + s.status.kind, id: "save-status", role: "status" }, app().statusText(s.status)),
+      buttons));
   }
 
   ui.errorBanner = function (msg) {
@@ -132,7 +120,8 @@
     refreshTimer = null;
     renderHeader();   // the project name may have changed
     if (!current || !st().db) return;
-    if (current.editOnly && st().mode !== "edit") { showTab("register"); return; }
+    if (!tabVisible(current, st())) { showTab(DEFAULT_TAB); return; }
+    renderTabs();     // a tab may have come or gone (Import goes after the MDL import)
     if (current.refresh) current.refresh($("view"));
     else showTab(current.id);
   }
@@ -155,7 +144,7 @@
   }
 
   function start(params) {
-    return showTab((params && params.get("tab")) || "register").then(function () {
+    return showTab((params && params.get("tab")) || DEFAULT_TAB).then(function () {
       var docNo = params && params.get("doc");
       if (docNo && ui.docPanel) ui.docPanel.openByNo(docNo);
     });
@@ -167,34 +156,6 @@
     view.appendChild(h("section", { class: "message" }, h("h1", null, title),
       (lines || []).map(function (l) { return h("p", null, l); }), extra || null));
   }
-
-  function showNoDatabase(dataUrl) {
-    showMessage("No database found", [
-      "The app could not read " + dataUrl + ".",
-      "Open index.html from the PortableEDMS folder on the share, next to its data folder. If this is a new project, copy an empty data.js into the data folder first."
-    ]);
-  }
-
-  // ---- dialogs used by the controller -------------------------------------------
-  ui.askUserName = function (current) {
-    return ui.prompt({ title: "Your name", label: "Other people see this name while you edit.", value: current || "", okLabel: "Continue" });
-  };
-
-  ui.lockHeld = function (info) {
-    var h = ui.h, holder = info.holder || {};
-    var who = holder.user || "Someone";
-    var where = holder.machine ? " on " + holder.machine : "";
-    var lines = [h("p", null, who + where + " has been editing since " + localTime(holder.since) + ".")];
-    if (info.stale) lines.push(h("p", null, "That lock is more than 12 hours old. They probably closed the app without clicking Done editing."));
-    else if (info.sameUser) lines.push(h("p", null, "The lock is in your name. If you closed a window without clicking Done editing, take over. If you are still editing in another window, taking over makes that window's saves fail."));
-    else lines.push(h("p", null, "Only one person can edit at a time. Ask them to click Done editing, then try again."));
-    return new Promise(function (resolve) {
-      var choice = "readonly";
-      var actions = [{ label: "Open read-only", primary: !info.canTakeOver }];
-      if (info.canTakeOver) actions.push({ label: "Take over", primary: true, onClick: function (close) { choice = "takeover"; close(); } });
-      ui.modal({ title: "Someone is editing", body: h("div", null, lines), actions: actions, onClose: function () { resolve(choice); } });
-    });
-  };
 
   ui.showError = function (title, lines) {
     var h = ui.h;
@@ -210,9 +171,18 @@
     });
   };
 
+  // The dashboard is filled in by WP5-6; until then it points at the register.
+  ui.registerTab({ id: "dashboard", label: "Dashboard", render: function (view) {
+    var h = ui.h;
+    view.appendChild(h("section", { class: "message" }, h("h1", null, "Dashboard"),
+      h("p", null, "Your work list will be shown here. Until then, use the Register tab.")));
+  } });
+
   ui.shell = {
+    ROLE_LABEL: ROLE_LABEL, roleLabel: roleLabel, tabVisible: tabVisible,
     mount: mount, start: start, showTab: showTab, refresh: scheduleRefresh,
-    showMessage: showMessage, showNoDatabase: showNoDatabase, errorBanner: ui.errorBanner,
+    showMessage: showMessage, errorBanner: ui.errorBanner,
+    visibleTabs: function () { return visibleTabs().map(function (t) { return t.id; }); },
     currentTab: function () { return current ? current.id : null; }
   };
 })(typeof window !== "undefined" ? window : globalThis);

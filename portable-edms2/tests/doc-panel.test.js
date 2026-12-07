@@ -1,4 +1,4 @@
-// Document panel: the pure helpers (timeline, file links). Rendering is covered by the smoke tests.
+// Document panel: the pure helpers (timeline, field saves as server ops). Rendering is checked in a browser.
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { load, plain } = require("./helpers/load");
@@ -43,16 +43,62 @@ test("docPanel.timelineCount: every revision, transmittal item and sheet of the 
   assert.equal(P.timelineCount(P.timeline(db, doc.id)), 8);
 });
 
-test("docPanel.fileHref: relative paths and web links only; backslashes become slashes", () => {
-  const { P } = world();
-  const BS = String.fromCharCode(92);
-  assert.equal(P.fileHref("files/D-1 A.pdf"), "files/D-1%20A.pdf");
-  assert.equal(P.fileHref("files" + BS + "VD" + BS + "x.pdf"), "files/VD/x.pdf");
-  assert.equal(P.fileHref("https://example.com/a.pdf"), "https://example.com/a.pdf");
-  assert.equal(P.fileHref("file:///C:/a.pdf"), "file:///C:/a.pdf");
-  for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x", "", null]) {
-    assert.equal(P.fileHref(bad), null, String(bad));
-  }
+// A fake controller: op() records (name, args) and applies record.update locally, as the
+// real one does before it sends the op to the server.
+function fakeApp(E, db) {
+  const calls = [];
+  E.app = { state: { db, mode: "edit", today: "2026-03-01" }, op(name, args) {
+    calls.push([name, plain(args)]);
+    if (name === "record.update") E.model.update(db, args.coll, args.id, args.patch);
+    return { result: null, saved: Promise.resolve(true) };
+  } };
+  return calls;
+}
+
+test("docPanel.saveField: a title edit is record.update with the old title as base; a second edit is based on the first", () => {
+  const { E, db, doc, P } = world();
+  const calls = fakeApp(E, db);
+  const seen = plain(doc);
+  const spec = { key: "title", label: "Title", kind: "text" };
+  assert.equal(P.saveField(doc.id, seen, spec, "Pump datasheet rev").ok, true);
+  assert.equal(P.saveField(doc.id, seen, spec, "Pump datasheet 2").ok, true);
+  assert.deepStrictEqual(calls, [
+    ["record.update", { coll: "documents", id: doc.id, patch: { title: "Pump datasheet rev" }, base: { title: "Pump datasheet" } }],
+    ["record.update", { coll: "documents", id: doc.id, patch: { title: "Pump datasheet 2" }, base: { title: "Pump datasheet rev" } }]
+  ]);
+});
+
+test("docPanel.saveField: man-hours go as a number, a blank list field as null, a custom field with its map as base", () => {
+  const { E, db, doc, P } = world();
+  const calls = fakeApp(E, db);
+  const seen = plain(doc);
+  P.saveField(doc.id, seen, { key: "manHours", kind: "number" }, "12.5");
+  P.saveField(doc.id, seen, { key: "docClass", kind: "list" }, "");
+  P.saveField(doc.id, seen, { key: "cf_1", custom: true, kind: "text" }, "North");
+  assert.deepStrictEqual(calls.map((c) => [c[1].patch, c[1].base]), [
+    [{ manHours: 12.5 }, { manHours: null }],
+    [{ docClass: null }, { docClass: null }],
+    [{ custom: { cf_1: "North" } }, { custom: {} }]
+  ]);
+});
+
+test("docPanel.saveField: a refusal by the local run is a toast, not a throw, and seen keeps the old value", () => {
+  const { E, db, doc, P } = world();
+  const toasts = [];
+  E.ui.toast = (m) => toasts.push(m);
+  E.app = { state: { db }, op() { const e = new Error("documents d_1: docNo is required"); e.code = "REQUIRED"; throw e; } };
+  const seen = plain(doc);
+  assert.equal(P.saveField(doc.id, seen, { key: "docNo", kind: "text" }, "").ok, false);
+  assert.equal(seen.docNo, "D-1");
+  assert.deepStrictEqual(toasts, ["docNo is required"].map((m) => m.replace(/^docNo /, "Doc No ")));
+});
+
+test("docPanel.timeline: a revision lists its files by name", () => {
+  const { db, doc, revA, P } = world();
+  revA.files = [{ path: "dcc-files/V/D-1/A/a.pdf", name: "a.pdf", size: 3 }, { path: "dcc-files/V/D-1/A/b.dwg", name: "b.dwg", size: 4 }];
+  const rev = P.timeline(db, doc.id)[1].events[0];
+  assert.deepStrictEqual(plain(rev.files), [{ path: "dcc-files/V/D-1/A/a.pdf", name: "a.pdf" }, { path: "dcc-files/V/D-1/A/b.dwg", name: "b.dwg" }]);
+  assert.equal(rev.file, "dcc-files/V/D-1/A/a.pdf");
 });
 
 test("docPanel.friendlyError: no internal ids in messages shown to people", () => {

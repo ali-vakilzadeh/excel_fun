@@ -1038,7 +1038,18 @@
     "T4.1 Ruling: a 403 DISABLED shows its message once, sets status 'error' and stops polling; the db is not reloaded — a disabled account can do nothing more — cost if wrong: the screen keeps the last data until the page is reloaded.",
     "T4.1 Ruling: a refused send does not reload the db (nothing was applied locally); a refused op does (its local change must go) — cost if wrong: none.",
     "T4.1 Ruling: ui.isFormOpen counts open modals except message modals (showError and confirm pass {message: true}); other screens can add checks with ui.addFormGuard(fn) (for T4.2's doc panel) — without this the error dialog shown for a refused op would itself block the reload of that op — cost if wrong: a modal that should count as a form must not pass message: true.",
-    "T4.1 Ruling: the op args are copied (JSON) before the local run and the copy is sent — an op must not send what its local run changed — cost if wrong: args that are not JSON (none today) would be lost; files go through send()."
+    "T4.1 Ruling: the op args are copied (JSON) before the local run and the copy is sent — an op must not send what its local run changed — cost if wrong: args that are not JSON (none today) would be lost; files go through send().",
+    "T4.2 done: shell.js rewritten (header: project name, '<name> · <role label>', Change PIN, Log out, save status, 'New changes – Reload' when state.stale; tabs by registerTab roles[] and show(state); Dashboard placeholder for all roles), every EDMS.app.commit call site converted to EDMS.app.op (doc-panel record.update/addDocument/v1.addRevisionOnly/record.remove; sheets record.remove/record.update; transmittals record.remove and 'v1.' + ACTION[kind]; import-view importMdl; settings 'settings.<mutator>' {args}), saved views through EDMS.app.views, dom.js ui.fileTarget/fileLink/openFile/baseFor, Man-hours in the column chooser and the document panel. grep 'commit(' in pb_public/app/js finds nothing; no enterEdit, doneEditing, adapter, lock or download-mode references remain. Tests: deleted docPanel.fileHref (replaced by dom.fileTarget); none called EDMS.app.commit, so none was rewritten; added docPanel.saveField x3, docPanel.timeline files, sheets remove/save ops, settings addField op, dom.fileTarget, dom.baseFor, tests/shell.test.js (tabs per role, role labels). Green: 284/284 with EDMS_REQUIRE_SERVER=1, 0 skipped.",
+    "T4.2 Ruling: Delete party is gone from the DCC Settings page — no server op removes a party (record.remove covers documents, revisions, transmittals and sheets only) — cost if wrong: a party added by mistake stays until WP7 gives the sys admin a way.",
+    "T4.2 Ruling: the 'Data and backups' section (full-database download, backup folder) is gone from Settings — the database lives on the host and snapshots are the sys admin's (spec §2) — cost if wrong: the DCC has no one-click copy of the whole data; CSV exports remain.",
+    "T4.2 Ruling: saved views are each person's own in this browser (EDMS.app.views); every logged-in role can save views on the Register, and Settings shows 'My saved views' — v1's shared views in settings.views are not read — cost if wrong: views from v1 data are not offered.",
+    "T4.2 Ruling: Man-hours is added to core/query.js fieldCatalog and rows (outside the brief's file list; the column chooser is built from it) and to the document panel as a number field (sent as a number, blank as null) — cost if wrong: none.",
+    "T4.2 Ruling: file links — a relative path opens through the file route with a fresh file token in a new tab (opened inside the click, pointed at the file when the token arrives); http(s) opens directly; drive-letter, \\server, /absolute and file: paths are shown as plain text, since browsers block file: links from an http page — replaces doc-panel fileHref — cost if wrong: v1 data with Windows paths is not clickable.",
+    "T4.2 Ruling: the import preview uses createParties:false, the server's importMdl rule, so the preview and the import agree; the Import tab shows only while settings.mdlImportedAt is null — cost if wrong: none.",
+    "T4.2 Ruling: a new document is opened by its Doc No once the save is confirmed (the server gives its own id) — cost if wrong: the panel shows the blank form until then.",
+    "T4.2 Ruling: a field edit's base comes from a per-render copy of the record that takes each applied value, so editing a field twice without a re-render is not a false CONFLICT; for a custom field the base is the whole custom map — cost if wrong: an edit to another custom field of the same document by someone else is refused as CONFLICT (reload and retry).",
+    "T4.2 Ruling: the default tab stays Register; the Dashboard tab is a placeholder for every role until WP5-6 — cost if wrong: none (WP5 changes the default).",
+    "T4.2 Ruling: dates in the entry forms default to the server's today (EDMS.app.state.today); the conflict banner element (#banner) is removed from index.html — cost if wrong: none."
    ],
    "goal": "Users log in at http://<host>:8090; the DCC can do everything v1's editor could, through the server; other roles read.",
    "tasks": [
@@ -1102,7 +1113,7 @@
     {
      "id": "T4.2",
      "title": "Shell v2 and the DCC call-site conversion",
-     "status": "pending",
+     "status": "done",
      "files": {
       "modify": [
        "pb_public/app/js/ui/shell.js",

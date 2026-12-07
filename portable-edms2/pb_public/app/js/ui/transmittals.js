@@ -4,8 +4,9 @@
 //   toReviewers     one outgoing TR per reviewer (A and/or B)
 //   fromReviewer    incoming TR from A or B with one comment sheet per document
 //   toOriginator    outgoing TR returning comments to the originator
-// Forms are modals (they survive the view refresh after each change); data changes only
-// through EDMS.app.commit. DOM is touched only inside functions, so the file loads in Node.
+// Forms are modals (the controller does not reload the data under an open form); data changes
+// only as server ops through EDMS.app.op ('v1.<action>', record.remove). DOM is touched only
+// inside functions, so the file loads in Node.
 (function (g) {
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
@@ -214,11 +215,7 @@
   function enabledReviewers(db) {
     return ["A", "B"].filter(function (k) { return db.settings.reviewers[k].enabled; });
   }
-  function fileCell(path) {
-    if (!path) return "";
-    var href = ui.docPanel ? ui.docPanel.fileHref(path) : null;
-    return href ? h("a", { href: href, target: "_blank", rel: "noopener" }, path) : path;
-  }
+  function fileCell(path) { return path ? ui.fileLink(path) : ""; }
 
   function render(container) {
     var db = st().db;
@@ -306,7 +303,7 @@
         ui.confirm("Delete transmittal " + t.number + "? This cannot be undone.", "Delete").then(function (yes) {
           if (!yes) return;
           try {
-            EDMS.app.commit(function (db2) { EDMS.model.remove(db2, "transmittals", t.id); });
+            EDMS.app.op("record.remove", { coll: "transmittals", id: t.id });
             close();
             ui.toast("Deleted " + t.number + ".", "info");
           } catch (e) { ui.toast(inUseText(e, "transmittal"), "error"); }
@@ -319,10 +316,10 @@
   // ---- entry forms ----------------------------------------------------------------------------
   function openForm(kind, preset) {
     if (!ACTION[kind]) throw err("BAD_KIND", "Unknown form '" + kind + "'");
-    if (!editing()) { ui.toast("Switch to Edit mode to enter transmittals.", "warn"); return null; }
+    if (!editing()) { ui.toast("Only the document controller enters transmittals.", "warn"); return null; }
     var db = st().db, s = db.settings;
     var N = EDMS.numbering;
-    var f = { date: EDMS.util.today(), number: "", partyId: "", purpose: "", file: "", notes: "", items: [],
+    var f = { date: st().today || EDMS.util.today(), number: "", partyId: "", purpose: "", file: "", notes: "", items: [],
       reviewers: enabledReviewers(db), numbers: {}, numbersEdited: {}, reviewer: enabledReviewers(db)[0] };
     var itemsTouched = false;
     // One index for the whole form: the db does not change while the form is open (Save closes it).
@@ -553,9 +550,9 @@
         if (kind === "fromReviewer" && f.items.some(function (it) { return !it.result; })) throw err("REQUIRED", "Choose a result for every document");
         if (kind === "fromOriginator" && f.items.some(function (it) { return isBlank(it.rev) || !it.purpose; })) throw err("REQUIRED", "Every document needs a revision and a purpose");
         args = buildArgs(db, kind, f);
-        result = EDMS.app.commit(function (db2) { return EDMS.actions[ACTION[kind]](db2, args); });
+        result = EDMS.app.op("v1." + ACTION[kind], args).result;
       } catch (e) {
-        ix = null;   // a refused action changes nothing, but never trust an index across a commit
+        ix = null;   // a refused action changes nothing, but never trust an index across a change
         showError(friendly(e));
         return;
       }
@@ -579,5 +576,5 @@
     revisePreset: revisePreset, openCrs: openCrs, suggestNextRev: suggestNextRev, reviewerOfParty: reviewerOfParty,
     render: render, openForm: openForm, openDetail: openDetail
   };
-  if (ui.registerTab) ui.registerTab({ id: "transmittals", label: "Transmittals", render: render, refresh: render });
+  if (ui.registerTab) ui.registerTab({ id: "transmittals", label: "Transmittals", render: render, refresh: render, roles: ["dcc", "agent", "client", "viewer", "sysadmin"] });
 })(typeof window !== "undefined" ? window : globalThis);
