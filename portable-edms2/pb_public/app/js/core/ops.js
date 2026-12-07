@@ -347,8 +347,22 @@
   });
 
   // The v1 actions unchanged: the DCC records on behalf of others, with its own dates and numbers.
-  ["receiveFromOriginator", "sendToReviewers", "receiveFromReviewer", "forwardToOriginator", "addRevisionOnly"].forEach(function (n) {
+  ["receiveFromOriginator", "sendToReviewers", "receiveFromReviewer", "addRevisionOnly"].forEach(function (n) {
     def("v1." + n, DCC, false, function (db, user, a) { return EDMS.actions[n](db, a); });
+  });
+
+  // Forwarding a revision to its own originator also releases that revision's comment sheets not yet
+  // forwarded, as forwardComments does: otherwise the vendor never sees them.
+  def("v1.forwardToOriginator", DCC, false, function (db, user, a) {
+    var tr = EDMS.actions.forwardToOriginator(db, a);
+    (tr.items || []).forEach(function (it) {
+      var doc = EDMS.model.get(db, "documents", it.docId);
+      if (!doc || doc.originatorId !== tr.toId) return;
+      db.commentSheets.filter(function (c) { return c.revId === it.revId && !c.forwardedTrId; }).forEach(function (c) {
+        EDMS.model.update(db, "commentSheets", c.id, { forwardedTrId: tr.id });
+      });
+    });
+    return tr;
   });
 
   // Whitelisted settings mutators: settings.<name> {args: [...]} -> model.<name>(db, ...args).

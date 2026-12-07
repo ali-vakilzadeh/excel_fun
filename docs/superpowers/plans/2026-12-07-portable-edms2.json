@@ -1265,7 +1265,13 @@
     "T5.2 Ruling (fix to T5.1): 'My submissions' counts only incoming transmittals that brought revisions; the review agent's comment returns also come in from its party and were listed as its submissions — found by the agent test — cost if wrong: none.",
     "T5.2 Ruling: the agent's dashboard shows 'My reviews' first, then 'My own documents'; 'Return comments' is its primary button, 'Compose transmittal' the second — reviewing is the agent's main job — cost if wrong: order only.",
     "T5.2 Ruling: the return form's result starts blank ('Choose…') so a result is never sent by default; the note is trimmed — cost if wrong: one more click per document.",
-    "T5.2 Ruling: an agent or client user whose party is not a reviewer slot lands on an empty dashboard with 'Your account is not linked to a reviewer. Ask the document controller to check the reviewer settings.' — cost if wrong: none."
+    "T5.2 Ruling: an agent or client user whose party is not a reviewer slot lands on an empty dashboard with 'Your account is not linked to a reviewer. Ask the document controller to check the reviewer settings.' — cost if wrong: none.",
+    "T5.3 done: tests/e2e-roles.test.js drives the real server in Chrome through the UI only: dcc1 imports the MDL; vendor1 lands on its dashboard, ticks E2E-001, composes with tests/fixtures/files/real.pdf and sends; dcc1 forwards to A and B; the client returns CM (Send first asks for the comment sheet file), the agent (groups 'My reviews', 'My own documents') returns AP with no file; dcc1 forwards the comments with the Transmittals 'Forward to originator' form ('Add all to revise' lists E2E-001); vendor1 sees 2 new comment sheets and opens the CM file (200, same bytes); vendor2 sees none of E2E-001..004; vendor1 requests an addition (pending); RF5: disabled while composing keeps the form open with its row. ops test +1. Suite 305/305 with EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1, 0 skipped.",
+    "T5.3 Ruling (fix to T2.1): v1.forwardToOriginator now also marks the forwarded revisions' comment sheets not yet forwarded (forwardedTrId = the new TR), when the TR goes to the document's own originator — the e2e showed a vendor never sees comments the DCC forwards with the Transmittals form, which T2.1 had named as its cost; the hooks load the same core/ops.js, so local and server agree; unit test RED first, the e2e also fails on the old ops.js — cost if wrong: a sheet sent by the v1 form can no longer be forwarded again with forwardComments ('already forwarded'); a TR sent to another party releases nothing.",
+    "T5.3 Ruling (fix to T5.1): the dashboard table header showed the tick column's {label: ''} object instead of '' (label || c), so any dashboard with ticked-row tables threw in the browser and the app never became ready — found by the e2e (unit tests build sections without rendering) — fixed with typeof c === 'string' — cost if wrong: none.",
+    "T5.3 Ruling: 'the new tab gets HTTP 200' is checked by replacing window.open in vendor1's page with a stub that records the URL openFile gives the tab, then fetching that URL in the page: status 200 and the bytes equal real.pdf — the Chrome helper has no tab control — cost if wrong: the real second tab is not exercised (only its URL).",
+    "T5.3 Ruling: real.pdf is marked binary in portable-edms2/.gitattributes (tests/fixtures/files/*.pdf binary) — autocrlf would rewrite its line ends and break the xref offsets — cost if wrong: none.",
+    "T5.3 Ruling: RF5 presses the compose form's own Send (found by form[data-kind=submit], not the topmost dialog), because a poll may already have shown 'Your account is disabled' over it; it checks the form's error, its one row, the message dialog over the open form and that nothing was sent — cost if wrong: none."
    ],
    "goal": "Vendors submit and follow their documents; the review agent and the client return comment sheets; the agent submits its own documents.",
    "tasks": [
@@ -1379,7 +1385,7 @@
     {
      "id": "T5.3",
      "title": "Cross-role end-to-end",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "tests/e2e-roles.test.js",

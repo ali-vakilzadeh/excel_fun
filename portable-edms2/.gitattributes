@@ -1,3 +1,4 @@
 # Byte-exact CSV fixtures: never convert line endings.
 tests/fixtures/*.csv -text
 tests/fixtures/mdl-1252-semicolon.csv binary
+tests/fixtures/files/*.pdf binary

@@ -167,7 +167,7 @@
 
   function table(cols, rows, rowFn, attrs) {
     return h("table", Object.assign({ class: "reg list dash-table" }, attrs || {}),
-      h("thead", null, h("tr", null, cols.map(function (c) { return h("th", { scope: "col", class: c.cls || null }, c.label || c); }))),
+      h("thead", null, h("tr", null, cols.map(function (c) { return h("th", { scope: "col", class: c.cls || null }, typeof c === "string" ? c : c.label); }))),
       h("tbody", null, rows.map(rowFn)));
   }
 

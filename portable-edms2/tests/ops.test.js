@@ -315,6 +315,24 @@ test("v1 actions: the DCC records on behalf of others, with its own dates", () =
   throwsCode(() => O.run(db, U.vendor1, "v1.receiveFromOriginator", { date: "2026-01-05", fromId: "p_V1", items: [] }, CTX), "FORBIDDEN", 403);
 });
 
+test("v1.forwardToOriginator: releases the forwarded revisions' unforwarded comment sheets", () => {
+  const { O, A, M, db, d, rCm } = fixture();
+  const rV2 = A.receiveFromOriginator(db, { date: "2026-02-01", fromId: "p_V2", items: [{ docId: d.v2.id, rev: "A", purpose: "IFR" }] }).revisions[0];
+  A.sendToReviewers(db, { reviewers: ["A"], date: "2026-02-02", items: [{ docId: d.v2.id, revId: rV2.id }] });
+  const crsV2 = A.receiveFromReviewer(db, { reviewer: "A", date: "2026-02-04", items: [{ docId: d.v2.id, revId: rV2.id, result: "CM" }] }).commentSheets[0];
+  const crsCm = db.commentSheets.filter((c) => c.revId === rCm.id).map((c) => c.id);
+  assert.equal(crsCm.length, 2);
+  const earlier = plain(O.run(db, U.dcc, "forwardComments", { crsIds: [crsCm[0]] }, CTX))[0];
+  O.run(db, U.dcc, "v1.forwardToOriginator", { date: "2026-02-09", toId: "p_V2", items: [{ docId: d.cm.id, revId: rCm.id }] }, CTX);
+  assert.equal(M.get(db, "commentSheets", crsCm[1]).forwardedTrId, null, "sent to another party: not released to the originator");
+  const tr = plain(O.run(db, U.dcc, "v1.forwardToOriginator", { date: "2026-02-10", toId: "p_V1", items: [{ docId: d.cm.id, revId: rCm.id }] }, CTX));
+  assert.deepStrictEqual([tr.direction, tr.date, tr.toId], ["out", "2026-02-10", "p_V1"]);
+  assert.equal(M.get(db, "commentSheets", crsCm[0]).forwardedTrId, earlier.id, "a sheet already forwarded keeps its transmittal");
+  assert.equal(M.get(db, "commentSheets", crsCm[1]).forwardedTrId, tr.id);
+  assert.equal(M.get(db, "commentSheets", crsV2.id).forwardedTrId, null, "other revisions are untouched");
+  throwsCode(() => O.run(db, U.dcc, "forwardComments", { crsIds: [crsCm[1]] }, CTX), "BAD_STATE", 409, "already forwarded");
+});
+
 test("settings ops: whitelisted mutators with their arguments", () => {
   const { O, db } = fixture();
   const set = (u, name, args) => O.run(db, u, "settings." + name, { args }, CTX);
