@@ -149,6 +149,8 @@ test("smoke: with ?data= another file (the demo), there is no Edit button and th
   const html = dump(SAMPLE);
   ready(html);
   assert.ok(!html.includes('id="btn-edit"'), "no Edit button: Edit always opens data/data.js, not the file on screen");
+  assert.ok(!html.includes('id="btn-done"') && !html.includes('id="btn-save"'), "no edit-mode buttons in read mode");
+  assert.ok(html.includes('id="btn-reload"'));
   assert.ok(html.includes("Read-only – viewing tests/fixtures/sample-data.js"));
 });
 

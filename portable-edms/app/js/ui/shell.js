@@ -52,9 +52,11 @@
     // (?data=, e.g. demo.html) offers no Edit: it would switch to a different project.
     var otherFile = !!s.dataUrl && s.dataUrl !== "data/data.js";
     if (s.db) {
-      if (!editing && !otherFile) {
-        buttons.push(h("button", { type: "button", class: "btn btn-edit", id: "btn-edit",
-          onclick: function (e) { runAction(e.currentTarget, app().enterEdit); } }, "Edit"));
+      if (!editing) {
+        if (!otherFile) {
+          buttons.push(h("button", { type: "button", class: "btn btn-edit", id: "btn-edit",
+            onclick: function (e) { runAction(e.currentTarget, app().enterEdit); } }, "Edit"));
+        }
       } else {
         if (download || s.dirty) {
           buttons.push(h("button", { type: "button", class: "btn", id: "btn-save",
