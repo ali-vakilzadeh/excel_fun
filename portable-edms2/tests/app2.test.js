@@ -188,6 +188,19 @@ test("RF5: op gets 401: login again, the promise rejects AUTH, the open form sta
   w.app.op("addDocument", Object.assign({}, ADD, { docNo: "X-009" }));   // the user can press Send again
 });
 
+test("RF5: op gets 401 after its form closed: login again, then 'Not saved' is shown and the change is gone", async () => {
+  const w = await booted();
+  const r = w.app.op("addDocument", ADD);
+  w.http.next.reject(httpError(401, "AUTH", "Please log in again"));
+  await assert.rejects(r.saved, (e) => e.code === "AUTH");
+  assert.equal(w.ui.login.shows, 1);
+  assert.equal(w.ui.errors.length, 1, "the user is told the change was not saved");
+  assert.equal(w.ui.errors[0].title, "Not saved");
+  assert.match(w.ui.errors[0].lines.join(" "), /logged out/);
+  assert.ok(w.log.indexOf("showError") > w.log.lastIndexOf("getDb"), "shown after the reload");
+  assert.ok(!w.app.state.db.documents.some((d) => d.docNo === ADD.docNo), "the local change is gone");
+});
+
 test("RF5: send gets 401: login again and the promise rejects AUTH; form not closed", async () => {
   const w = await booted({ user: USERS.vendor });
   w.ui.formOpen = true;

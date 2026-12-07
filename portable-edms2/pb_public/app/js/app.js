@@ -191,7 +191,11 @@
     var code = e && e.code;
     if (code === "AUTH") {
       setStatus("clean");
-      return loginOnce().then(function () { return refresh(); }).then(function () { throw e; });
+      // An op's form has usually closed already: say the change is gone once the user is back.
+      return loginOnce().then(function () { return refresh(); }).then(function () {
+        if (show) uiCall("showError", "Not saved", ["You were logged out before this change reached the server, so it was not saved. Please enter it again."]);
+        throw e;
+      });
     }
     if (code === "DISABLED") {
       markDisabled(e);
