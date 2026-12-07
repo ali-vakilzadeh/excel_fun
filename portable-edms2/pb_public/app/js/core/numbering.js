@@ -10,7 +10,7 @@
   // numbered collection also avoids clashes when two keys share one pattern.
   function allNumbers(db) {
     var out = [];
-    ["transmittals", "commentSheets", "replySheets"].forEach(function (c) {
+    ["transmittals", "commentSheets", "replySheets", "additionRequests"].forEach(function (c) {
       (db[c] || []).forEach(function (r) { if (r.number) out.push(String(r.number)); });
     });
     return out;
@@ -32,13 +32,15 @@
     return p.pre + s + p.post;
   }
 
-  // nextNumber(db, 'trIn'|'trOut'|'crs'|'rpl', reserved?) -> 1 + highest matching counter.
-  // 'reserved' lists numbers already handed out but not yet written (used inside one action).
+  // nextNumber(db, 'trIn'|'trOut'|'crs'|'rpl'|'ar', reserved?) -> 1 + highest matching counter,
+  // and never at or below db.__numberFloor[key] (numbers of deleted records stay used; the server
+  // sets the floor). 'reserved' lists numbers handed out but not yet written (inside one action).
   function nextNumber(db, key, reserved) {
     var pattern = db.settings.numbering[key];
     if (!pattern) throw err("BAD_KEY", "No numbering pattern for '" + key + "'");
     var p = parsePattern(pattern);
-    var max = 0;
+    var floor = db.__numberFloor && db.__numberFloor[key];
+    var max = typeof floor === "number" && floor > 0 ? Math.floor(floor) : 0;
     allNumbers(db).concat(reserved || []).forEach(function (num) {
       var m = p.re.exec(String(num).trim());
       if (m) { var n = parseInt(m[1], 10); if (n > max) max = n; }

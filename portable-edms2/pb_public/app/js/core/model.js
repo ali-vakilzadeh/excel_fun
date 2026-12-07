@@ -5,17 +5,20 @@
   var EDMS = g.EDMS = g.EDMS || {};
   var util = EDMS.util;
 
-  var SCHEMA_VERSION = 1;
+  var SCHEMA_VERSION = 2;
   var MAX_CUSTOM_FIELDS = 50;
   var FIELD_TYPES = ["text", "list", "number", "date"];
   var REVIEWERS = ["A", "B"];
+  var AR_STATES = ["pending", "approved", "rejected"];
+  var CODE_RE = /^[A-Za-z0-9-]{1,20}$/;   // party codes
+  var BS = String.fromCharCode(92);
 
   // Collection name -> id prefix. 'parties' lives in db.settings.parties.
   var PREFIX = {
     documents: "doc", revisions: "rev", transmittals: "tr",
-    commentSheets: "crs", replySheets: "rpl", parties: "p"
+    commentSheets: "crs", replySheets: "rpl", additionRequests: "ar", parties: "p"
   };
-  var DATA_COLLECTIONS = ["documents", "revisions", "transmittals", "commentSheets", "replySheets"];
+  var DATA_COLLECTIONS = ["documents", "revisions", "transmittals", "commentSheets", "replySheets", "additionRequests"];
 
   function err(code, msg) { var e = new Error(msg); e.code = code; return e; }
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
@@ -30,9 +33,9 @@
         B: { name: "Client", enabled: true, partyId: "p_B" }
       },
       parties: [
-        { id: "p_A", name: "Review agent", kind: "reviewer" },
-        { id: "p_B", name: "Client", kind: "reviewer" },
-        { id: "p_CTRL", name: "Document controller", kind: "controller" }
+        { id: "p_A", name: "Review agent", kind: "reviewer", code: "A" },
+        { id: "p_B", name: "Client", kind: "reviewer", code: "B" },
+        { id: "p_CTRL", name: "Document controller", kind: "controller", code: "CTRL" }
       ],
       lists: {
         finalStatus: ["IFI", "AFD", "AFP", "AFC"],
@@ -40,12 +43,15 @@
         reviewResult: [
           { code: "AP", label: "Approved", approves: true },
           { code: "AN", label: "Approved with notes", approves: false },
-          { code: "RJ", label: "Rejected", approves: false }
+          { code: "RJ", label: "Rejected", approves: false },
+          { code: "CM", label: "Commented", approves: false }
         ]
       },
-      numbering: { trIn: "TR-IN-{0000}", trOut: "TR-OUT-{0000}", crs: "CRS-{0000}", rpl: "RPL-{0000}" },
+      numbering: { trIn: "TR-IN-{0000}", trOut: "TR-OUT-{0000}", crs: "CRS-{0000}", rpl: "RPL-{0000}", ar: "AR-{0000}" },
       customFields: [],
-      views: []   // saved register views [{name, groupKeys, filters, columns}]
+      progress: { NOT_ISSUED: 0, IFR: 30, IFA: 60, IFI: 100, AFD: 90, AFP: 90, AFC: 90, AB_FB: 100 },
+      mdlImportedAt: null,
+      maxUploadMb: 200
     };
   }
 
@@ -53,15 +59,76 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       settings: defaultSettings(projectName),
-      documents: [], revisions: [], transmittals: [], commentSheets: [], replySheets: []
+      documents: [], revisions: [], transmittals: [], commentSheets: [], replySheets: [], additionRequests: []
     };
   }
 
-  // Fill missing keys with defaults (mutates and returns db). Hook for future schema versions.
+  // ---- v2 record helpers ----------------------------------------------------
+  // A file reference {path, name, size}; name is the last path segment (either slash).
+  function fileEntry(path) {
+    var s = String(path).trim();
+    var parts = s.split("/");
+    return { path: s, name: parts[parts.length - 1].split(BS).pop(), size: null };
+  }
+  // v1 revisions had one 'file' (path or null); v2 has 'files'. Mutates r.
+  function normFiles(r) {
+    if ("file" in r) {
+      if (!Array.isArray(r.files)) r.files = isBlank(r.file) ? [] : [fileEntry(r.file)];
+      delete r.file;
+    }
+    if (r.files == null) r.files = [];
+  }
+
+  // Party codes: from the name (A-Z 0-9, upper case, max 20), else from the id; unique ignoring case.
+  function baseCode(p) {
+    var c = String(p.name == null ? "" : p.name).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!c) c = String(p.id == null ? "" : p.id).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return (c || "P").slice(0, 20);
+  }
+  function uniqueCode(base, taken) {
+    if (!taken[norm(base)]) return base;
+    for (var n = 2; ; n++) {
+      var suf = "-" + n, c = base.slice(0, 20 - suf.length) + suf;
+      if (!taken[norm(c)]) return c;
+    }
+  }
+  function takenCodes(parties) {
+    var t = Object.create(null);
+    parties.forEach(function (p) { if (!isBlank(p.code)) t[norm(p.code)] = true; });
+    return t;
+  }
+  function fillPartyCodes(parties) {
+    var taken = takenCodes(parties);
+    parties.forEach(function (p) {
+      if (typeof p.code === "string") p.code = p.code.trim();
+      if (isBlank(p.code)) { p.code = uniqueCode(baseCode(p), taken); taken[norm(p.code)] = true; }
+    });
+  }
+
+  // The documents a record concerns (used for the change journal).
+  function docIdsOf(name, rec) {
+    if (!rec) return [];
+    var out = [];
+    function push(id) { if (!isBlank(id) && out.indexOf(id) < 0) out.push(id); }
+    if (name === "documents") push(rec.id);
+    else if (name === "revisions" || name === "commentSheets" || name === "replySheets") push(rec.docId);
+    else if (name === "transmittals") (rec.items || []).forEach(function (it) { if (it) push(it.docId); });
+    else if (name === "additionRequests") { if (rec.decision) push(rec.decision.docId); }
+    return out;
+  }
+
+  // Runtime field db.__journal (array, set by the server): add/update/remove push
+  // {op, coll, id, docIds} there. Parties and settings are not journaled.
+  function journal(db, op, name, id, docIds) {
+    if (name === "parties" || !Array.isArray(db.__journal)) return;
+    db.__journal.push({ op: op, coll: name, id: id, docIds: docIds });
+  }
+
+  // Fill missing keys with defaults and upgrade v1 to v2 (mutates and returns db). Idempotent.
   function migrate(db) {
     if (!db || typeof db !== "object") throw err("BAD_DB", "Database is not an object");
-    if (db.schemaVersion == null) db.schemaVersion = SCHEMA_VERSION;
-    if (db.schemaVersion > SCHEMA_VERSION) {
+    var from = db.schemaVersion == null ? 1 : db.schemaVersion;
+    if (from > SCHEMA_VERSION) {
       throw err("SCHEMA_TOO_NEW", "Database schemaVersion " + db.schemaVersion +
         " is newer than this app supports (" + SCHEMA_VERSION + "). Update the app.");
     }
@@ -79,9 +146,25 @@
     s.numbering = s.numbering || {};
     Object.keys(d.numbering).forEach(function (k) { if (!s.numbering[k]) s.numbering[k] = d.numbering[k]; });
     if (!Array.isArray(s.customFields)) s.customFields = [];
-    if (!Array.isArray(s.views)) s.views = [];
+    // v1 -> v2: 'Commented' joins the review results once (a v2 db that removed it keeps it removed).
+    if (from < 2 && !hasCode(s.lists.reviewResult, "CM")) s.lists.reviewResult.push(clone(d.lists.reviewResult[3]));
+    delete s.views;   // v2 keeps saved views in the browser
+    if (!s.progress || typeof s.progress !== "object") s.progress = d.progress;
+    if (s.mdlImportedAt === undefined) s.mdlImportedAt = null;
+    if (typeof s.maxUploadMb !== "number" || !(s.maxUploadMb > 0)) s.maxUploadMb = d.maxUploadMb;
+    fillPartyCodes(s.parties);
     DATA_COLLECTIONS.forEach(function (c) { if (!Array.isArray(db[c])) db[c] = []; });
-    db.documents.forEach(function (doc) { if (!doc.custom || typeof doc.custom !== "object") doc.custom = {}; });
+    db.documents.forEach(function (doc) {
+      if (!doc.custom || typeof doc.custom !== "object") doc.custom = {};
+      if (doc.manHours === undefined) doc.manHours = null;
+      if (doc.asBuiltDate === undefined) doc.asBuiltDate = null;
+    });
+    db.revisions.forEach(normFiles);
+    db.commentSheets.forEach(function (c) {
+      if (c.forwardedTrId === undefined) c.forwardedTrId = null;
+      if (c.note == null) c.note = "";
+    });
+    db.schemaVersion = SCHEMA_VERSION;
     return db;
   }
 
@@ -160,8 +243,21 @@
       numberTaken: function (name, number, selfId) {
         var n = norm(number);
         return coll(db, name).some(function (r) { return norm(r.number) === n && r.id !== selfId; });
+      },
+      codeTaken: function (code, selfId) {
+        var n = norm(code);
+        return db.settings.parties.some(function (p) { return norm(p.code) === n && p.id !== selfId; });
       }
     };
+  }
+
+  function badFiles(files) {
+    if (!Array.isArray(files)) return true;
+    return files.some(function (f) {
+      return !f || typeof f !== "object" || typeof f.path !== "string" || isBlank(f.path) ||
+        typeof f.name !== "string" || isBlank(f.name) ||
+        (f.size != null && !(typeof f.size === "number" && f.size >= 0));
+    });
   }
 
   // Returns [{code, msg}] for one record of a collection.
@@ -190,6 +286,8 @@
         ref("originatorId", "parties");
         if (!isBlank(r.docClass) && r.docClass !== "VD" && r.docClass !== "DD") p("BAD_VALUE", "docClass must be VD or DD");
         if (!isBlank(r.createdAt) && !util.isIsoDate(r.createdAt)) p("BAD_DATE", "createdAt '" + r.createdAt + "' is not a valid date");
+        if (r.manHours != null && !(typeof r.manHours === "number" && isFinite(r.manHours) && r.manHours >= 0)) p("BAD_VALUE", "manHours must be empty or a number of 0 or more");
+        if (r.asBuiltDate != null && !util.isIsoDate(r.asBuiltDate)) p("BAD_DATE", "asBuiltDate '" + r.asBuiltDate + "' is not a valid date");
         break;
       case "revisions":
         if (req("docId")) ref("docId", "documents");
@@ -197,6 +295,7 @@
         date("date");
         if (!isBlank(r.purpose) && db.settings.lists.issuePurpose.indexOf(r.purpose) < 0) p("BAD_PURPOSE", "purpose '" + r.purpose + "' is not in the issue purpose list");
         ref("trInId", "transmittals");
+        if (badFiles(r.files)) p("BAD_VALUE", "files must be a list of {path, name, size}");
         break;
       case "transmittals":
         req("number"); number();
@@ -217,6 +316,7 @@
         if (req("result") && !hasCode(db.settings.lists.reviewResult, r.result)) p("BAD_RESULT", "result '" + r.result + "' is not in the review result list");
         date("date");
         ref("trId", "transmittals");
+        ref("forwardedTrId", "transmittals");
         break;
       case "replySheets":
         number();
@@ -229,6 +329,18 @@
         break;
       case "parties":
         req("name");
+        if (req("code")) {
+          if (!CODE_RE.test(r.code)) p("BAD_VALUE", "code '" + r.code + "' must be 1-20 letters, digits or '-'");
+          else if (L.codeTaken(r.code, r.id)) p("DUPLICATE", "code '" + r.code + "' already exists");
+        }
+        break;
+      case "additionRequests":
+        req("number"); number();
+        date("date");
+        if (req("partyId")) ref("partyId", "parties");
+        if (AR_STATES.indexOf(r.state) < 0) p("BAD_VALUE", "state must be one of " + AR_STATES.join(", "));
+        if (!r.fields || typeof r.fields !== "object") p("BAD_VALUE", "fields must be an object");
+        if (r.decision != null && typeof r.decision !== "object") p("BAD_VALUE", "decision must be empty or an object");
         break;
     }
     return out;
@@ -280,11 +392,12 @@
       if (r.targetFinal === undefined) r.targetFinal = null;
       if (!r.custom || typeof r.custom !== "object") r.custom = {};
       if (!r.createdAt) r.createdAt = util.today();
+      if (r.manHours === undefined) r.manHours = null;
+      if (r.asBuiltDate === undefined) r.asBuiltDate = null;
     } else if (name === "revisions") {
       if (typeof r.rev === "string") r.rev = r.rev.trim();
       if (r.purpose == null) r.purpose = "";
       if (r.trInId === undefined) r.trInId = null;
-      if (r.file === undefined) r.file = null;
     } else if (name === "transmittals") {
       if (r.fromId === undefined) r.fromId = null;
       if (r.toId === undefined) r.toId = null;
@@ -295,15 +408,32 @@
       if (r.number == null) r.number = "";
       if (r.trId === undefined) r.trId = null;
       if (r.file === undefined) r.file = null;
+      if (r.forwardedTrId === undefined) r.forwardedTrId = null;
+      if (r.note == null) r.note = "";
     } else if (name === "replySheets") {
       if (r.number == null) r.number = "";
       if (!Array.isArray(r.answersCrsIds)) r.answersCrsIds = [];
       if (r.trId === undefined) r.trId = null;
       if (r.file === undefined) r.file = null;
+    } else if (name === "additionRequests") {
+      if (r.number == null) r.number = "";
+      if (r.requestedBy == null) r.requestedBy = "";
+      if (!r.fields || typeof r.fields !== "object") r.fields = {};
+      if (r.reason == null) r.reason = "";
+      if (r.state == null) r.state = "pending";
+      if (r.decision === undefined) r.decision = null;
     } else if (name === "parties") {
       if (!r.kind) r.kind = "other";
+      if (typeof r.code === "string") r.code = r.code.trim();
     }
+    normalize(name, r);
     return r;
+  }
+
+  // Normalisation shared by add and update.
+  function normalize(name, r) {
+    if (name === "revisions") normFiles(r);
+    else if (name === "documents" && isBlank(r.asBuiltDate)) r.asBuiltDate = null;
   }
 
   function add(db, name, rec) {
@@ -311,9 +441,11 @@
     var r = withDefaults(name, rec || {});
     if (!r.id) r.id = util.uid(PREFIX[name]);
     else if (get(db, name, r.id)) throw err("DUPLICATE", name + ": id '" + r.id + "' already exists");
+    if (name === "parties" && isBlank(r.code)) r.code = uniqueCode(baseCode(r), takenCodes(list));
     assertOk(db, name, r);
     list.push(r);
     indexAdded(db, name, r);
+    journal(db, "add", name, r.id, docIdsOf(name, r));
     changed({ op: "add", coll: name, id: r.id });
     return r;
   }
@@ -331,16 +463,22 @@
           if (isBlank(patch.custom[cf])) delete c[cf]; else c[cf] = patch.custom[cf];
         });
         next.custom = c;
+      } else if (k === "file" && name === "revisions") {
+        next.files = isBlank(patch.file) ? [] : [fileEntry(patch.file)];   // v1 callers
       } else {
         next[k] = clone(patch[k] === undefined ? null : patch[k]);
       }
     });
     if (name === "documents" && typeof next.docNo === "string") next.docNo = next.docNo.trim();
+    normalize(name, next);
     assertOk(db, name, next);
+    var docIds = docIdsOf(name, rec);
     var oldDocNo = rec.docNo;
     Object.keys(rec).forEach(function (k) { if (!(k in next)) delete rec[k]; });
     Object.keys(next).forEach(function (k) { rec[k] = next[k]; });
     if (name === "documents" && oldDocNo !== rec.docNo) indexDocNoChanged(db, rec, oldDocNo);
+    docIdsOf(name, rec).forEach(function (x) { if (docIds.indexOf(x) < 0) docIds.push(x); });
+    journal(db, "update", name, id, docIds);
     changed({ op: "update", coll: name, id: id });
     return rec;
   }
@@ -366,6 +504,7 @@
         if (REVIEWERS.some(function (k) { return s.reviewers[k].partyId === id; })) return "it is a reviewer";
         if (any(db.documents, function (d) { return d.originatorId === id; })) return "documents use it as originator";
         if (any(db.transmittals, function (t) { return t.fromId === id || t.toId === id; })) return "transmittals use it";
+        if (any(db.additionRequests || [], function (a) { return a.partyId === id; })) return "addition requests use it";
         return null;
       default:
         return null;
@@ -379,8 +518,10 @@
     if (i < 0) throw err("NOT_FOUND", name + ": '" + id + "' not found");
     var why = usedBy(db, name, id);
     if (why) throw err("IN_USE", "Cannot delete " + name + " '" + id + "': " + why);
+    var docIds = docIdsOf(name, list[i]);
     list.splice(i, 1);
     if (batchIdx && batchIdx.db === db) batchIdx = { db: db };
+    journal(db, "remove", name, id, docIds);
     changed({ op: "remove", coll: name, id: id });
   }
 
@@ -419,7 +560,12 @@
     var i = fields.findIndex(function (f) { return f.id === id; });
     if (i < 0) throw err("NOT_FOUND", "Custom field '" + id + "' not found");
     fields.splice(i, 1);
-    db.documents.forEach(function (d) { if (d.custom) delete d.custom[id]; });
+    db.documents.forEach(function (d) {
+      if (d.custom && Object.prototype.hasOwnProperty.call(d.custom, id)) {
+        delete d.custom[id];
+        journal(db, "update", "documents", d.id, [d.id]);
+      }
+    });
     changed({ op: "settings", key: "customFields" });
   }
 
@@ -536,6 +682,11 @@
       !db.settings.parties.some(function (x) { return x !== p && x.kind === "controller"; })) {
       throw err("LAST_CONTROLLER", "One party must stay the document controller");
     }
+    if (patch.code !== undefined) {
+      var code = String(patch.code == null ? "" : patch.code).trim();
+      assertOk(db, "parties", { id: p.id, name: name, kind: kind, code: code });
+      p.code = code;
+    }
     p.name = name;
     p.kind = kind;
     REVIEWERS.forEach(function (k) { if (db.settings.reviewers[k].partyId === id) db.settings.reviewers[k].name = name; });
@@ -586,7 +737,8 @@
       rev: function (id) { return ids.revisions[id]; },
       docNoTaken: function () { return false; },
       revTaken: function () { return false; },
-      numberTaken: function () { return false; }
+      numberTaken: function () { return false; },
+      codeTaken: function () { return false; }
     };
     names.forEach(function (name) {
       coll(db, name).forEach(function (r) {
@@ -605,9 +757,10 @@
     }
     dups(db.documents, function (d) { return isBlank(d.docNo) ? null : norm(d.docNo); }, "docNo");
     dups(db.revisions, function (r) { return isBlank(r.rev) ? null : r.docId + " rev " + norm(r.rev); }, "revision");
-    ["transmittals", "commentSheets", "replySheets"].forEach(function (name) {
+    ["transmittals", "commentSheets", "replySheets", "additionRequests"].forEach(function (name) {
       dups(db[name], function (r) { return isBlank(r.number) ? null : norm(r.number); }, name + " number");
     });
+    dups(s.parties || [], function (p) { return isBlank(p.code) ? null : norm(p.code); }, "party code");
     return errors;
   }
 
@@ -615,6 +768,9 @@
     SCHEMA_VERSION: SCHEMA_VERSION,
     MAX_CUSTOM_FIELDS: MAX_CUSTOM_FIELDS,
     FIELD_TYPES: FIELD_TYPES,
+    DATA_COLLECTIONS: DATA_COLLECTIONS,
+    AR_STATES: AR_STATES,
+    docIdsOf: docIdsOf,
     createEmptyDb: createEmptyDb,
     migrate: migrate,
     validateDb: validateDb,

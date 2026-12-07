@@ -15,13 +15,13 @@ function seed(M, db) {
 test("createEmptyDb is valid with defaults", () => {
   const { M, db } = fresh();
   assert.deepStrictEqual(plain(M.validateDb(db)), []);
-  assert.equal(db.schemaVersion, 1);
+  assert.equal(db.schemaVersion, 2);
   assert.ok(db.settings.reviewers.A.enabled && db.settings.reviewers.B.enabled);
   assert.equal(db.settings.lists.reviewResult.find(r => r.code === "AP").approves, true);
   assert.equal(db.settings.lists.reviewResult.find(r => r.code === "AN").approves, false);
   assert.deepStrictEqual(plain(db.settings.lists.finalStatus), ["IFI", "AFD", "AFP", "AFC"]);
   assert.deepStrictEqual(plain(db.settings.lists.issuePurpose), ["IFR", "IFA", "IFI", "AFD", "AFP", "AFC"]);
-  assert.deepStrictEqual(plain(db.settings.numbering), { trIn: "TR-IN-{0000}", trOut: "TR-OUT-{0000}", crs: "CRS-{0000}", rpl: "RPL-{0000}" });
+  assert.deepStrictEqual(plain(db.settings.numbering), { trIn: "TR-IN-{0000}", trOut: "TR-OUT-{0000}", crs: "CRS-{0000}", rpl: "RPL-{0000}", ar: "AR-{0000}" });
   assert.deepStrictEqual(plain(db.settings.parties.map(p => p.id + ":" + p.kind)), ["p_A:reviewer", "p_B:reviewer", "p_CTRL:controller"]);
   assert.equal(db.settings.reviewers.A.partyId, "p_A");
   assert.equal(db.settings.projectName, "P");
@@ -123,7 +123,7 @@ test("migrate fills defaults; newer schema throws", () => {
   assert.deepStrictEqual(plain(db.settings.lists.finalStatus), ["IFI", "AFD", "AFP", "AFC"]);
   assert.deepStrictEqual(plain(db.revisions), []);
   assert.deepStrictEqual(plain(M.validateDb(db)), []);
-  assert.equal(code(() => M.migrate({ schemaVersion: 2 })), "SCHEMA_TOO_NEW");
+  assert.equal(code(() => M.migrate({ schemaVersion: 3 })), "SCHEMA_TOO_NEW");
 });
 
 test("validateDb flags bad dates, duplicates, dangling refs, both reviewers off", () => {
@@ -166,16 +166,14 @@ test("batch keeps docNo/id lookups correct across add, update, rollback", () => 
   assert.equal(db.documents.length, 4);
 });
 
-test("settings.views: empty in a new db, filled in by migrate, kept when present", () => {
+test("settings.views: not in a new db; migrate deletes it (v2 keeps views in the browser)", () => {
   const { M, db } = fresh();
-  assert.deepStrictEqual(plain(db.settings.views), []);
+  assert.equal("views" in db.settings, false);
   const old = M.createEmptyDb("Old");
-  delete old.settings.views;
-  assert.deepStrictEqual(plain(M.migrate(old).settings.views), []);
-  const kept = M.createEmptyDb("Kept");
-  kept.settings.views = [{ name: "By area", groupKeys: ["cf01"], filters: [], columns: ["docNo"] }];
-  assert.equal(M.migrate(kept).settings.views[0].name, "By area");
-  assert.deepStrictEqual(plain(M.validateDb(kept)), []);
+  old.schemaVersion = 1;
+  old.settings.views = [{ name: "By area", groupKeys: ["cf01"], filters: [], columns: ["docNo"] }];
+  assert.equal("views" in M.migrate(old).settings, false);
+  assert.deepStrictEqual(plain(M.validateDb(old)), []);
 });
 
 // ---- settings mutators used by the Settings tab (WP5) ------------------------------------
@@ -217,7 +215,7 @@ test("review results: label and approves are editable; the last approving code c
   assert.equal(code(() => M.removeListValue(db, "reviewResult", "AP")), "LAST_APPROVAL");
   assert.equal(code(() => M.updateReviewResult(db, "XX", { label: "x" })), "NOT_FOUND");
   M.removeListValue(db, "reviewResult", "RJ");
-  assert.deepStrictEqual(plain(db.settings.lists.reviewResult.map((r) => r.code)), ["AP", "AN"]);
+  assert.deepStrictEqual(plain(db.settings.lists.reviewResult.map((r) => r.code)), ["AP", "AN", "CM"]);
 });
 
 test("updateCustomField changes label, type and options; labels stay unique", () => {
@@ -246,4 +244,123 @@ test("renameReviewer renames the reviewer and its party; updateParty keeps one c
   M.updateParty(db, "p_A", { name: "Agent X" });
   assert.equal(db.settings.reviewers.A.name, "Agent X", "a reviewer's party name is the reviewer's name");
   assert.equal(code(() => M.updateParty(db, p.id, { kind: "boss" })), "BAD_VALUE");
+});
+
+// ---- v2 (WP1 T1.1) --------------------------------------------------------------------------
+const fs = require("node:fs");
+const path = require("node:path");
+function sampleV1() {
+  const text = fs.readFileSync(path.join(__dirname, "fixtures", "sample-data.js"), "utf8");
+  const body = text.slice(text.indexOf("=") + 1).trim();
+  return JSON.parse(body.endsWith(";") ? body.slice(0, -1) : body);
+}
+const BS = String.fromCharCode(92);
+const PRESET = { NOT_ISSUED: 0, IFR: 30, IFA: 60, IFI: 100, AFD: 90, AFP: 90, AFC: 90, AB_FB: 100 };
+
+test("v2: createEmptyDb has the v2 defaults", () => {
+  const { M, db } = fresh();
+  assert.equal(M.SCHEMA_VERSION, 2);
+  assert.deepStrictEqual(plain(db.settings.lists.reviewResult.find(r => r.code === "CM")), { code: "CM", label: "Commented", approves: false });
+  assert.deepStrictEqual(plain(db.settings.progress), PRESET);
+  assert.equal(db.settings.maxUploadMb, 200);
+  assert.equal(db.settings.mdlImportedAt, null);
+  assert.deepStrictEqual(plain(db.settings.parties.map(p => p.id + ":" + p.code)), ["p_A:A", "p_B:B", "p_CTRL:CTRL"]);
+  assert.deepStrictEqual(plain(db.additionRequests), []);
+});
+
+test("v2: migrate upgrades the v1 sample db", () => {
+  const { M } = fresh();
+  const db = M.migrate(sampleV1());
+  assert.equal(db.schemaVersion, 2);
+  assert.ok(db.revisions.length > 0 && db.revisions.every(r => Array.isArray(r.files) && !("file" in r)));
+  assert.ok(db.settings.lists.reviewResult.some(r => r.code === "CM"));
+  assert.equal("views" in db.settings, false);
+  assert.ok(db.documents.every(d => d.manHours === null && d.asBuiltDate === null));
+  assert.ok(db.commentSheets.every(c => c.forwardedTrId === null && c.note === ""));
+  assert.deepStrictEqual(plain(db.settings.progress), PRESET);
+  assert.equal(db.settings.maxUploadMb, 200);
+  assert.equal(db.settings.mdlImportedAt, null);
+  assert.equal(db.settings.numbering.ar, "AR-{0000}");
+  assert.deepStrictEqual(plain(db.additionRequests), []);
+  assert.deepStrictEqual(plain(db.settings.parties.map(p => p.code)), ["REVIEWAGENT", "CLIENT", "DOCUMENTCONTROLLER", "ALPHAPUMPSLTD", "BETAVALVESCO", "DETAILDESIGNER"]);
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});
+
+test("v2: migrate turns a revision's file into files (both slash kinds), null into []", () => {
+  const { M } = fresh();
+  const v1 = M.createEmptyDb("P");
+  v1.schemaVersion = 1;
+  v1.documents.push({ id: "doc_1", docNo: "D-1", title: "", custom: {} });
+  v1.revisions.push({ id: "rev_1", docId: "doc_1", rev: "A", purpose: "IFR", date: "2026-01-01", trInId: null, file: "files/V1/D-1_A.pdf" });
+  v1.revisions.push({ id: "rev_2", docId: "doc_1", rev: "B", purpose: "IFR", date: "2026-01-02", trInId: null, file: "C:" + BS + "docs" + BS + "D-1_B.pdf" });
+  v1.revisions.push({ id: "rev_3", docId: "doc_1", rev: "C", purpose: "IFR", date: "2026-01-03", trInId: null, file: null });
+  const db = M.migrate(v1);
+  assert.deepStrictEqual(plain(db.revisions.map(r => r.files)), [
+    [{ path: "files/V1/D-1_A.pdf", name: "D-1_A.pdf", size: null }],
+    [{ path: "C:" + BS + "docs" + BS + "D-1_B.pdf", name: "D-1_B.pdf", size: null }],
+    []
+  ]);
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});
+
+test("v2: migrate is idempotent; CM is added once and only on the upgrade from v1", () => {
+  const { M } = fresh();
+  const once = plain(M.migrate(sampleV1()));
+  const twice = plain(M.migrate(M.migrate(sampleV1())));
+  assert.deepStrictEqual(twice, once);
+  assert.equal(once.settings.lists.reviewResult.filter(r => r.code === "CM").length, 1);
+  const v2 = M.createEmptyDb("P");
+  v2.settings.lists.reviewResult = v2.settings.lists.reviewResult.filter(r => r.code !== "CM");
+  assert.equal(M.migrate(v2).settings.lists.reviewResult.some(r => r.code === "CM"), false, "a v2 db whose CM was removed keeps it removed");
+});
+
+test("v2: party codes come from the name, stay unique and within 20 characters", () => {
+  const { M, db } = fresh();
+  const a = M.add(db, "parties", { name: "Alpha Pumps Ltd", kind: "originator" });
+  const b = M.add(db, "parties", { name: "alpha pumps ltd.", kind: "originator" });
+  const c = M.add(db, "parties", { name: "Alpha Pumps Ltd", kind: "originator" });
+  const long = M.add(db, "parties", { name: "International Engineering Contractors", kind: "originator" });
+  const long2 = M.add(db, "parties", { name: "International Engineering Contractors", kind: "originator" });
+  const fa = M.add(db, "parties", { id: "p_0042", name: "شرکت پارس", kind: "originator" });
+  const own = M.add(db, "parties", { name: "Whatever", code: "V9", kind: "originator" });
+  assert.deepStrictEqual([a.code, b.code, c.code], ["ALPHAPUMPSLTD", "ALPHAPUMPSLTD-2", "ALPHAPUMPSLTD-3"]);
+  assert.equal(long.code, "INTERNATIONALENGINEE");
+  assert.equal(long2.code, "INTERNATIONALENGIN-2");
+  assert.equal(fa.code, "P0042");
+  assert.equal(own.code, "V9");
+  assert.ok(db.settings.parties.every(p => /^[A-Za-z0-9-]{1,20}$/.test(p.code)));
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});
+
+test("v2: validation of manHours, asBuiltDate, files, party codes and addition requests", () => {
+  const { M, db } = fresh();
+  const doc = M.add(db, "documents", { docNo: "D-1", manHours: 120, asBuiltDate: "2026-05-01" });
+  assert.equal(M.add(db, "documents", { docNo: "D-2" }).manHours, null);
+  assert.equal(code(() => M.add(db, "documents", { docNo: "D-3", manHours: -1 })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "documents", { docNo: "D-3", manHours: "12" })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "documents", { docNo: "D-3", asBuiltDate: "2026-13-01" })), "BAD_DATE");
+  const rev = M.add(db, "revisions", { docId: doc.id, rev: "A", purpose: "IFR", date: "2026-01-01", files: [{ path: "V1/D-1/A/a.pdf", name: "a.pdf", size: 10 }] });
+  assert.equal(rev.files.length, 1);
+  assert.deepStrictEqual(plain(M.add(db, "revisions", { docId: doc.id, rev: "B", purpose: "IFR", date: "2026-01-02" }).files), []);
+  assert.deepStrictEqual(plain(M.add(db, "revisions", { docId: doc.id, rev: "C", purpose: "IFR", date: "2026-01-03", file: "x/c.pdf" }).files), [{ path: "x/c.pdf", name: "c.pdf", size: null }]);
+  assert.equal(code(() => M.add(db, "revisions", { docId: doc.id, rev: "D", purpose: "IFR", date: "2026-01-04", files: [{ name: "x" }] })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "revisions", { docId: doc.id, rev: "D", purpose: "IFR", date: "2026-01-04", files: "a.pdf" })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "parties", { name: "X", code: "ctrl" })), "DUPLICATE");
+  assert.equal(code(() => M.add(db, "parties", { name: "X", code: "A B" })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "parties", { name: "X", code: "A123456789012345678901" })), "BAD_VALUE");
+  const ar = M.add(db, "additionRequests", { number: "AR-0001", date: "2026-02-01", partyId: "p_A", requestedBy: "agent", fields: { docNo: "N-1" }, reason: "missing", state: "pending", decision: null });
+  assert.match(ar.id, /^ar_/);
+  assert.equal(code(() => M.add(db, "additionRequests", { number: "AR-0002", date: "2026-02-01", partyId: "p_A", state: "maybe" })), "BAD_VALUE");
+  assert.equal(code(() => M.add(db, "additionRequests", { number: "ar-0001", date: "2026-02-01", partyId: "p_A", state: "pending" })), "DUPLICATE");
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+  db.settings.parties[0].code = "B";
+  assert.match(M.validateDb(db).join("|"), /code/i);
+});
+
+test("v2: a new comment sheet gets forwardedTrId null and note ''", () => {
+  const { M, db } = fresh();
+  const { doc, rev } = seed(M, db);
+  const c = M.add(db, "commentSheets", { number: "CRS-0001", docId: doc.id, revId: rev.id, reviewer: "A", result: "CM", date: "2026-11-05" });
+  assert.equal(c.forwardedTrId, null);
+  assert.equal(c.note, "");
 });

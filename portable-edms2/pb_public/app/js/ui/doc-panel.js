@@ -32,7 +32,7 @@
       var gr = group(r.id);
       gr.rev = r.rev; gr.date = r.date; gr.purpose = r.purpose || "";
       var tin = r.trInId ? trById[r.trInId] : null;
-      gr.events.push({ date: r.date, type: "REV", number: "Rev " + r.rev, party: tin ? partyName(db, tin.fromId) : "", result: r.purpose || "", file: r.file || null });
+      gr.events.push({ date: r.date, type: "REV", number: "Rev " + r.rev, party: tin ? partyName(db, tin.fromId) : "", result: r.purpose || "", file: (r.files && r.files[0] && r.files[0].path) || null });
     });
     function revGroup(revId) { return group(revIds[revId] ? revId : null); }
     db.transmittals.forEach(function (t) {
