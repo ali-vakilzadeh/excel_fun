@@ -5,13 +5,14 @@
   var EDMS = g.EDMS = g.EDMS || {};
   var model = EDMS.model, util = EDMS.util;
 
-  var BUILTINS = ["docNo", "title", "originator", "docClass", "targetFinal"];
+  var BUILTINS = ["docNo", "title", "originator", "docClass", "targetFinal", "manHours"];
   var ALIASES = {
     docNo: ["Doc No", "Document No", "Document Number", "DocNo"],
     title: ["Title"],
     originator: ["Originator", "Vendor"],
     docClass: ["Class", "Doc Class"],
-    targetFinal: ["Final Status", "Target"]
+    targetFinal: ["Final Status", "Target"],
+    manHours: ["Man-hours", "Man Hours", "MH", "Manhours"]
   };
 
   function key(s) { return String(s == null ? "" : s).toLowerCase().replace(/\s+/g, ""); }
@@ -50,9 +51,21 @@
     return null;
   }
 
+  // With createParties false an originator must name (or code) an originator party or reviewer A's
+  // party; returns that party's id or null.
+  function knownOriginator(db, value) {
+    var k = key(value), agent = db.settings.reviewers.A.partyId;
+    var p = db.settings.parties.filter(function (x) {
+      return (x.kind === "originator" || x.id === agent) && (key(x.name) === k || (x.code && key(x.code) === k));
+    })[0];
+    return p ? p.id : null;
+  }
+
   // Works out everything an import would do without touching db.
-  function plan(db, table, mapping) {
+  // opts.createParties (default true): false turns unknown or blank originators into row errors.
+  function plan(db, table, mapping, opts) {
     var s = db.settings;
+    var createParties = !(opts && opts.createParties === false);
     var summary = { creates: 0, updates: 0, newFields: [], newParties: [], errors: [] };
     var headers = (table && table[0]) || [];
     var cols = {};              // builtin -> column index
@@ -120,6 +133,18 @@
       var docClass = get("docClass").toUpperCase();
       if (docClass && docClass !== "VD" && docClass !== "DD") msgs.push("Class '" + get("docClass") + "' must be VD or DD");
 
+      var mhText = get("manHours"), manHours = null;
+      if (mhText) {
+        manHours = Number(mhText);
+        if (!isFinite(manHours) || manHours < 0) msgs.push("Man-hours '" + mhText + "' must be a number of 0 or more");
+      }
+
+      var originator = get("originator"), originatorId = null;
+      if (!createParties) {
+        if (!originator) msgs.push("Originator is empty");
+        else if (!(originatorId = knownOriginator(db, originator))) msgs.push("Originator '" + originator + "' is not a vendor party or the review agent");
+      }
+
       var custom = [];
       customCols.forEach(function (c) {
         var v = cellText(cells[c.col]);
@@ -134,28 +159,28 @@
 
       if (msgs.length) { summary.errors.push({ row: r + 1, msg: msgs.join("; ") }); continue; }
 
-      var originator = get("originator");
-      if (originator && !partyByName[key(originator)] && !newPartyKeys[key(originator)]) {
+      if (createParties && originator && !partyByName[key(originator)] && !newPartyKeys[key(originator)]) {
         newPartyKeys[key(originator)] = true;
         summary.newParties.push(originator);
       }
       var existing = byNo[norm] || null;
       if (existing) summary.updates++; else summary.creates++;
       ops.push({
-        existing: existing, docNo: docNo, title: get("title"), originator: originator,
-        docClass: docClass, targetFinal: targetFinal, custom: custom
+        existing: existing, docNo: docNo, title: get("title"), originator: originator, originatorId: originatorId,
+        docClass: docClass, targetFinal: targetFinal, manHours: manHours, custom: custom
       });
     }
     return { summary: summary, ops: ops, fatal: false };
   }
 
-  function preview(db, table, mapping) {
-    return plan(db, table, mapping).summary;
+  function preview(db, table, mapping, opts) {
+    return plan(db, table, mapping, opts).summary;
   }
 
   // Applies the plan. Blank cells never overwrite existing values; rows with errors are skipped.
-  function apply(db, table, mapping) {
-    var p = plan(db, table, mapping);
+  // opts as for plan.
+  function apply(db, table, mapping, opts) {
+    var p = plan(db, table, mapping, opts);
     if (p.fatal) return p.summary;
     model.batch(db, function () {
       var fieldIds = new Map();
@@ -173,9 +198,11 @@
       p.ops.forEach(function (op) {
         var rec = {};
         if (op.title) rec.title = op.title;
-        if (op.originator) rec.originatorId = partyIds[key(op.originator)];
+        if (op.originatorId) rec.originatorId = op.originatorId;
+        else if (op.originator) rec.originatorId = partyIds[key(op.originator)];
         if (op.docClass) rec.docClass = op.docClass;
         if (op.targetFinal) rec.targetFinal = op.targetFinal;
+        if (op.manHours !== null) rec.manHours = op.manHours;
         var custom = {};
         op.custom.forEach(function (c) { custom[fieldIds.get(c.ref)] = c.value; });
         if (op.existing) {

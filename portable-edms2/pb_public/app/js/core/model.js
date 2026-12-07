@@ -697,6 +697,17 @@
     return p;
   }
 
+  // setNumbering(db, 'trIn'|'trOut'|'crs'|'rpl'|'ar', pattern): one {0000} counter in the pattern.
+  function setNumbering(db, key, pattern) {
+    if (!Object.prototype.hasOwnProperty.call(db.settings.numbering, key)) throw err("BAD_KEY", "No numbering pattern for '" + key + "'");
+    var s = String(pattern == null ? "" : pattern).trim();
+    var counters = s.match(/[{]0+[}]/g) || [];
+    if (counters.length !== 1) throw err("BAD_PATTERN", "Numbering pattern '" + s + "' needs exactly one {0000} counter");
+    db.settings.numbering[key] = s;
+    changed({ op: "settings", key: "numbering" });
+    return s;
+  }
+
   function partyName(db, id) {
     if (!id) return "";
     var p = get(db, "parties", id);
@@ -796,6 +807,7 @@
     updateCustomField: updateCustomField,
     renameReviewer: renameReviewer,
     updateParty: updateParty,
+    setNumbering: setNumbering,
     partyName: partyName,
     controllerId: controllerId
   };

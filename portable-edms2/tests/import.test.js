@@ -156,3 +156,39 @@ test("blank header mapped to 'new' is reported, not thrown", () => {
   assert.match(sum.errors[0].msg, /no header/);
   assert.equal(t.db.documents.length, 0);
 });
+
+test("v2: Man-hours column and its aliases map to manHours", () => {
+  const t = fresh();
+  assert.deepStrictEqual(plain(t.I.suggestMapping(t.db, ["Man-hours", "Doc No"])), { "Man-hours": "manHours", "Doc No": "docNo" });
+  ["Man Hours", "MH", "Manhours", "man-hours"].forEach((h) => assert.equal(t.I.suggestMapping(t.db, [h])[h], "manHours", h));
+});
+
+test("v2: man-hours values; blank keeps an existing value; invalid is a row error", () => {
+  const t = fresh();
+  const head = ["Doc No", "Title", "Man-hours"];
+  const map = t.I.suggestMapping(t.db, head);
+  const sum = t.I.apply(t.db, [head, ["D-1", "a", "12.5"], ["D-2", "b", ""], ["D-3", "c", "-1"], ["D-4", "d", "ten"]], map);
+  assert.deepStrictEqual(plain(sum.errors.map((e) => e.row)), [4, 5]);
+  assert.ok(/Man-hours/.test(sum.errors[0].msg), sum.errors[0].msg);
+  assert.deepStrictEqual([t.M.findDocByNo(t.db, "D-1").manHours, t.M.findDocByNo(t.db, "D-2").manHours], [12.5, null]);
+  t.I.apply(t.db, [head, ["D-1", "", ""], ["D-2", "", "3"]], map);
+  assert.deepStrictEqual([t.M.findDocByNo(t.db, "D-1").manHours, t.M.findDocByNo(t.db, "D-2").manHours], [12.5, 3]);
+});
+
+test("v2: createParties false: originators must be known originators or reviewer A", () => {
+  const t = fresh();
+  t.M.add(t.db, "parties", { id: "p_V1", name: "Vendor One", kind: "originator", code: "V1" });
+  const head = ["Doc No", "Originator"];
+  const map = t.I.suggestMapping(t.db, head);
+  const rows = [head, ["D-1", "vendor one"], ["D-2", "v1"], ["D-3", "Review agent"], ["D-4", "Acme"], ["D-5", "Client"], ["D-6", "Document controller"], ["D-7", ""]];
+  const opts = { createParties: false };
+  const pre = plain(t.I.preview(t.db, rows, map, opts));
+  assert.deepStrictEqual(pre.errors.map((e) => e.row), [5, 6, 7, 8]);
+  assert.deepStrictEqual(pre.newParties, []);
+  const sum = plain(t.I.apply(t.db, rows, map, opts));
+  assert.deepStrictEqual(sum, pre);
+  assert.deepStrictEqual(["D-1", "D-2", "D-3"].map((n) => t.M.findDocByNo(t.db, n).originatorId), ["p_V1", "p_V1", "p_A"]);
+  assert.equal(t.db.settings.parties.length, 4);
+  // Default (v1 behaviour) still creates parties, matching names only.
+  assert.deepStrictEqual(plain(t.I.preview(t.db, rows, map).newParties), ["v1", "Acme"]);
+});

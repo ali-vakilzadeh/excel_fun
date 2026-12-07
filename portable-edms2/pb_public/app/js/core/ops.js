@@ -67,12 +67,17 @@
   // The ball must be with the originator (not issued, revise) or the document closed (re-issue);
   // a re-issue waiting for the controller or the reviewers counts as with them.
   function checkSubmittable(db, doc, today) {
-    var st = EDMS.status.of(db, doc.id, today);
+    var where = place(db, EDMS.status.of(db, doc.id, today));
+    if (where === "review") throw err("BAD_STATE", doc.docNo + " is under review");
+    if (where === "ctrl") throw err("BAD_STATE", doc.docNo + " is with the controller");
+  }
+  // Where the latest revision waits: "review" (with a reviewer), "ctrl" (with the controller,
+  // including a re-issue of a closed document nobody has answered yet) or null.
+  function place(db, st) {
     var pending = Object.keys(st.reviewers).some(function (k) { return st.reviewers[k].pending; });
-    var where = null;
-    if (st.state === "UNDER_REVIEW" || (st.closed && st.reissuedRev && pending)) where = "is under review";
-    else if (st.state === "WITH_CTRL" || (st.closed && st.reissuedRev && !answered(db, st))) where = "is with the controller";
-    if (where) throw err("BAD_STATE", doc.docNo + " " + where);
+    if (st.state === "UNDER_REVIEW" || (st.closed && st.reissuedRev && pending)) return "review";
+    if (st.state === "WITH_CTRL" || (st.closed && st.reissuedRev && !answered(db, st))) return "ctrl";
+    return null;
   }
   // Has any reviewer answered the latest revision?
   function answered(db, st) {
@@ -172,6 +177,219 @@
     });
     res.commentSheets = res.commentSheets.map(function (c, i) { return EDMS.model.update(db, "commentSheets", c.id, { note: items[i].note }); });
     return res;
+  });
+
+  // ---- the document controller (DCC) and the sys admin ---------------------------
+  var DCC = ["dcc"], ADMIN = ["sysadmin"], DCC_ADMIN = ["dcc", "sysadmin"];
+  function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  // The DCC may date its own records; a blank date is today.
+  function dateOr(d, ctx) { return isBlank(d) ? ctx.today : d; }
+  function sentTo(db, partyId, revId) {
+    return db.transmittals.some(function (t) {
+      return t.direction === "out" && t.toId === partyId && (t.items || []).some(function (x) { return x.revId === revId; });
+    });
+  }
+
+  def("forwardToReviewers", DCC, false, function (db, user, a, ctx) {
+    needItems(a.items);
+    var keys = Array.isArray(a.reviewers) ? a.reviewers : [];
+    if (!keys.length) throw err("REQUIRED", "Choose at least one reviewer");
+    keys.forEach(function (k) { if (k !== "A" && k !== "B") throw err("BAD_REVIEWER", "Reviewer must be A or B"); });
+    var items = a.items.map(function (it) {
+      it = it || {};
+      var doc = needDoc(db, it.docId);
+      var st = EDMS.status.of(db, doc.id, ctx.today);
+      if (!st.latestRev || st.latestRev.id !== it.revId) throw err("BAD_STATE", doc.docNo + ": only its latest revision can be forwarded");
+      var where = place(db, st);
+      if (where === "review") throw err("BAD_STATE", doc.docNo + " was already forwarded");
+      if (where !== "ctrl") throw err("BAD_STATE", doc.docNo + " is not with the controller");
+      keys.forEach(function (k) {
+        var r = db.settings.reviewers[k];
+        if (!isBlank(doc.originatorId) && r.partyId === doc.originatorId) throw err("BAD_STATE", r.name + " cannot review its own document (" + doc.docNo + ")");
+        if (sentTo(db, r.partyId, it.revId)) throw err("BAD_STATE", doc.docNo + " was already forwarded to " + r.name);
+      });
+      return { docId: doc.id, revId: it.revId };
+    });
+    noRepeats(items);
+    return EDMS.actions.sendToReviewers(db, {
+      reviewers: keys, date: dateOr(a.date, ctx), purpose: str(a.purpose), notes: str(a.notes), items: items
+    });
+  });
+
+  // One TR-OUT per originator; two sheets on one revision make one item.
+  def("forwardComments", DCC, false, function (db, user, a, ctx) {
+    var ids = Array.isArray(a.crsIds) ? a.crsIds : [];
+    if (!ids.length) throw err("REQUIRED", "Choose at least one comment sheet");
+    var seen = Object.create(null), groups = [], byParty = Object.create(null);
+    ids.forEach(function (id) {
+      if (seen[id]) throw err("BAD_VALUE", "A comment sheet is listed twice");
+      seen[id] = true;
+      var c = isBlank(id) ? null : EDMS.model.get(db, "commentSheets", id);
+      if (!c) throw err("NOT_FOUND", "Comment sheet not found");
+      if (c.forwardedTrId) throw err("BAD_STATE", c.number + " was already forwarded");
+      var doc = needDoc(db, c.docId);
+      if (isBlank(doc.originatorId)) throw err("BAD_STATE", doc.docNo + " has no originator to forward to");
+      var g = byParty[doc.originatorId];
+      if (!g) { g = byParty[doc.originatorId] = { toId: doc.originatorId, items: [], keys: Object.create(null), crs: [] }; groups.push(g); }
+      var k = c.docId + "|" + c.revId;
+      if (!g.keys[k]) { g.keys[k] = true; g.items.push({ docId: c.docId, revId: c.revId }); }
+      g.crs.push(c.id);
+    });
+    var date = dateOr(a.date, ctx);
+    return groups.map(function (g) {
+      var tr = EDMS.actions.forwardToOriginator(db, { date: date, toId: g.toId, notes: str(a.notes), items: g.items });
+      g.crs.forEach(function (id) { EDMS.model.update(db, "commentSheets", id, { forwardedTrId: tr.id }); });
+      return tr;
+    });
+  });
+
+  // A document's originator is an originator party or the review agent's party.
+  function originatorParty(db, id) {
+    if (isBlank(id)) throw err("REQUIRED", "Originator is required");
+    var p = EDMS.model.get(db, "parties", id);
+    if (!p || !(p.kind === "originator" || id === db.settings.reviewers.A.partyId)) {
+      throw err("BAD_REF", "The originator must be a vendor party or the review agent");
+    }
+    return id;
+  }
+  var DOC_FIELDS = ["docClass", "targetFinal", "manHours", "custom"];
+  function addDoc(db, f, originatorId, ctx) {
+    var docNo = str(f.docNo).trim();
+    if (!docNo) throw err("REQUIRED", "Document number is required");
+    if (EDMS.model.findDocByNo(db, docNo)) throw err("DUPLICATE", "Document " + docNo + " is already in the register");
+    var rec = { docNo: docNo, title: str(f.title).trim(), originatorId: originatorParty(db, originatorId), createdAt: ctx.today };
+    DOC_FIELDS.forEach(function (k) { if (f[k] !== undefined) rec[k] = f[k]; });
+    return EDMS.model.add(db, "documents", rec);
+  }
+
+  def("addDocument", DCC, false, function (db, user, a, ctx) {
+    return addDoc(db, a, a.originatorId, ctx);
+  });
+
+  // Approve: the document is created first, so a refusal leaves the request pending.
+  def("decideAddition", DCC, false, function (db, user, a, ctx) {
+    var ar = isBlank(a.id) ? null : EDMS.model.get(db, "additionRequests", a.id);
+    if (!ar) throw err("NOT_FOUND", "Addition request not found");
+    if (ar.state !== "pending") throw err("BAD_STATE", ar.number + " was already " + ar.state);
+    var by = str(user.username);
+    if (a.approve === true) {
+      var given = obj(a.fields), f = {};
+      ["docNo", "title"].concat(DOC_FIELDS).forEach(function (k) { f[k] = has(given, k) ? given[k] : obj(ar.fields)[k]; });
+      var doc = addDoc(db, f, ar.partyId, ctx);
+      var req = EDMS.model.update(db, "additionRequests", ar.id, { state: "approved", decision: { by: by, date: ctx.today, docId: doc.id } });
+      return { request: req, document: doc };
+    }
+    if (a.approve !== false) throw err("BAD_VALUE", "Approve or reject the request");
+    var reason = str(a.reason).trim();
+    if (!reason) throw err("REQUIRED", "A reason is required to reject a request");
+    return { request: EDMS.model.update(db, "additionRequests", ar.id, { state: "rejected", decision: { by: by, date: ctx.today, reason: reason } }), document: null };
+  });
+
+  var AS_BUILT = ["AFC", "AFD", "AFP"];
+  def("markAsBuilt", DCC, false, function (db, user, a, ctx) {
+    var doc = needDoc(db, a.docId);
+    if (a.date === undefined) throw err("REQUIRED", "A date is required (or null to clear the mark)");
+    if (isBlank(a.date)) return EDMS.model.update(db, "documents", doc.id, { asBuiltDate: null });
+    if (!EDMS.util.isIsoDate(a.date)) throw err("BAD_DATE", "'" + a.date + "' is not a YYYY-MM-DD date");
+    var st = EDMS.status.of(db, doc.id, ctx.today);
+    if (!st.closed || AS_BUILT.indexOf(doc.targetFinal) < 0) {
+      throw err("BAD_STATE", doc.docNo + ": only a closed AFC, AFD or AFP document can be marked as built");
+    }
+    return EDMS.model.update(db, "documents", doc.id, { asBuiltDate: a.date });
+  });
+
+  // Once, all or nothing: any row error refuses the whole file before anything is written.
+  def("importMdl", DCC, false, function (db, user, a, ctx) {
+    if (db.settings.mdlImportedAt) throw err("MDL_DONE", "The MDL was already imported on " + db.settings.mdlImportedAt);
+    if (!Array.isArray(a.rows) || !a.rows.every(Array.isArray) || !a.mapping || typeof a.mapping !== "object") {
+      throw err("BAD_VALUE", "The MDL must be a table with a column mapping");
+    }
+    var opts = { createParties: false };
+    var pre = EDMS.importer.preview(db, a.rows, a.mapping, opts);
+    if (pre.errors.length) {
+      var e = err("IMPORT_ERRORS", pre.errors.slice(0, 5).map(function (x) { return "Row " + x.row + ": " + x.msg; }).join("; ") +
+        (pre.errors.length > 5 ? " (and " + (pre.errors.length - 5) + " more)" : ""));
+      e.errors = pre.errors;
+      throw e;
+    }
+    if (!pre.creates && !pre.updates) throw err("REQUIRED", "The MDL has no documents");
+    var sum = EDMS.importer.apply(db, a.rows, a.mapping, opts);
+    db.settings.mdlImportedAt = ctx.today;
+    return sum;
+  });
+
+  // Corrections by the DCC (v1 rules). record.update refuses an edit made on a stale copy.
+  var RECORD_COLLS = ["documents", "revisions", "transmittals", "commentSheets", "replySheets"];
+  function needColl(c) {
+    if (RECORD_COLLS.indexOf(c) < 0) throw err("BAD_VALUE", "Records of '" + c + "' cannot be edited here");
+  }
+  function same(x, y) { return JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y); }
+
+  def("record.update", DCC, false, function (db, user, a) {
+    needColl(a.coll);
+    var rec = isBlank(a.id) ? null : EDMS.model.get(db, a.coll, a.id);
+    if (!rec) throw err("NOT_FOUND", "Record not found");
+    if (!a.base || typeof a.base !== "object" || Array.isArray(a.base)) throw err("REQUIRED", "The record as you last saw it (base) is required");
+    var patch = obj(a.patch);
+    if (has(patch, "id")) throw err("BAD_VALUE", "A record's id cannot be changed");
+    if (a.coll === "documents" && has(patch, "asBuiltDate")) throw err("BAD_VALUE", "As-built is set with Mark as built");
+    Object.keys(a.base).forEach(function (k) {
+      if (!same(rec[k], a.base[k])) throw err("CONFLICT", "Someone changed this record since you opened it; reload and try again");
+    });
+    return EDMS.model.update(db, a.coll, a.id, patch);
+  });
+
+  def("record.remove", DCC, false, function (db, user, a) {
+    needColl(a.coll);
+    EDMS.model.remove(db, a.coll, a.id);
+    return { coll: a.coll, id: a.id };
+  });
+
+  // The v1 actions unchanged: the DCC records on behalf of others, with its own dates and numbers.
+  ["receiveFromOriginator", "sendToReviewers", "receiveFromReviewer", "forwardToOriginator", "addRevisionOnly"].forEach(function (n) {
+    def("v1." + n, DCC, false, function (db, user, a) { return EDMS.actions[n](db, a); });
+  });
+
+  // Whitelisted settings mutators: settings.<name> {args: [...]} -> model.<name>(db, ...args).
+  // Parties and reviewer names are also the sys admin's (setup, spec section 7).
+  var SETTINGS = {
+    addListValue: DCC, removeListValue: DCC, updateReviewResult: DCC, setReviewerEnabled: DCC,
+    addCustomField: DCC, updateCustomField: DCC, removeCustomField: DCC, setNumbering: DCC,
+    renameReviewer: DCC_ADMIN, updateParty: DCC_ADMIN, addParty: DCC_ADMIN
+  };
+  Object.keys(SETTINGS).forEach(function (n) {
+    def("settings." + n, SETTINGS[n], false, function (db, user, a) {
+      if (!Array.isArray(a.args)) throw err("BAD_VALUE", "args must be a list");
+      if (n === "addParty") {
+        var p = obj(a.args[0]);
+        return EDMS.model.add(db, "parties", { name: p.name, kind: p.kind, code: p.code });
+      }
+      return EDMS.model[n].apply(null, [db].concat(a.args));
+    });
+  });
+
+  def("admin.setProjectName", ADMIN, false, function (db, user, a) {
+    var name = str(a.name).trim();
+    if (!name) throw err("REQUIRED", "Project name is required");
+    if (name.length > 120) throw err("BAD_VALUE", "Project name must be at most 120 characters");
+    db.settings.projectName = name;
+    return name;
+  });
+
+  // Merges into the map: stages not given keep their percentage.
+  def("admin.setProgress", ADMIN, false, function (db, user, a) {
+    var map = obj(a.map), L = db.settings.lists;
+    var codes = ["NOT_ISSUED", "AB_FB"].concat(L.issuePurpose, L.finalStatus);
+    var keys = Object.keys(map);
+    if (!keys.length) throw err("REQUIRED", "No percentages given");
+    keys.forEach(function (k) {
+      if (codes.indexOf(k) < 0) throw err("BAD_CODE", "'" + k + "' is not an issue purpose, a final status, NOT_ISSUED or AB_FB");
+      var v = map[k];
+      if (typeof v !== "number" || Math.floor(v) !== v || v < 0 || v > 100) throw err("BAD_VALUE", k + ": the percentage must be a whole number from 0 to 100");
+    });
+    keys.forEach(function (k) { db.settings.progress[k] = map[k]; });
+    return db.settings.progress;
   });
 
   EDMS.ops = { names: names, allowed: allowed, needsUpload: needsUpload, run: run };
