@@ -143,3 +143,33 @@ test("smoke: edit-only tabs (import, settings) are hidden in read mode; ?tab=imp
   assert.ok(html.includes('id="tab-sheets"') && html.includes('id="tab-transmittals"'));
   assert.equal(regCount(html), 200);
 });
+
+// ---- WP6: the demo (a data file other than data/data.js) is view-only ----------------------
+test("smoke: with ?data= another file (the demo), there is no Edit button and the badge names the file", { skip }, () => {
+  const html = dump(SAMPLE);
+  ready(html);
+  assert.ok(!html.includes('id="btn-edit"'), "no Edit button: Edit always opens data/data.js, not the file on screen");
+  assert.ok(html.includes("Read-only – viewing tests/fixtures/sample-data.js"));
+});
+
+test("smoke: the project's own data/data.js has the Edit button", { skip }, () => {
+  const html = dump("");
+  ready(html);
+  assert.ok(html.includes('id="btn-edit"'));
+});
+
+test("smoke: demo.html opens the demo project read-only", { skip }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "edms-demo-"));
+  try {
+    const r = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + dir,
+      "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(path.join(__dirname, "..", "demo.html")).href],
+      { encoding: "utf8", timeout: 90000, windowsHide: true });
+    const html = r.stdout || "";
+    ready(html);
+    assert.ok(html.includes("Sample Gas Plant Expansion"), "demo project loaded");
+    assert.ok(html.includes("Read-only – viewing demo/demo-data.js"));
+    assert.ok(!html.includes('id="btn-edit"'));
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* Chrome may still hold a file */ }
+  }
+});

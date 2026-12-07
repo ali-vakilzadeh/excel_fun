@@ -48,8 +48,11 @@
     var download = s.adapter && s.adapter.kind === "download";
     g.document.body.setAttribute("data-mode", s.mode);
     var buttons = [];
+    // Edit always opens data/data.js of the picked folder, so a page showing another data file
+    // (?data=, e.g. demo.html) offers no Edit: it would switch to a different project.
+    var otherFile = !!s.dataUrl && s.dataUrl !== "data/data.js";
     if (s.db) {
-      if (!editing) {
+      if (!editing && !otherFile) {
         buttons.push(h("button", { type: "button", class: "btn btn-edit", id: "btn-edit",
           onclick: function (e) { runAction(e.currentTarget, app().enterEdit); } }, "Edit"));
       } else {
@@ -65,7 +68,7 @@
     }
     var badge = editing
       ? h("span", { class: "mode-badge mode-edit" }, "Editing as " + s.userName + (download ? " (download mode)" : ""))
-      : h("span", { class: "mode-badge mode-read" }, "Read-only");
+      : h("span", { class: "mode-badge mode-read" }, otherFile ? "Read-only – viewing " + s.dataUrl : "Read-only");
     var statusText = app().statusText(s.status);
     ui.clear(hdr);
     hdr.appendChild(h("div", { class: "hdr-title" },
