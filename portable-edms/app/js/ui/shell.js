@@ -133,7 +133,8 @@
   }
   function scheduleRefresh() {
     if (refreshTimer) return;
-    refreshTimer = setTimeout(refreshView, 0);
+    // refreshTimer stays set while the refresh waits for a pressed button's click (afterPointer).
+    refreshTimer = setTimeout(function () { (ui.afterPointer || function (fn) { fn(); })(refreshView); }, 0);
   }
 
   var mounted = false;

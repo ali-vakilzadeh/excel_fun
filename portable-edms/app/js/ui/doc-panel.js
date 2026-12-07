@@ -347,7 +347,7 @@
 
   if (EDMS.bus) {
     EDMS.bus.on("doc:open", function (x) { if (x && x.docId) open(x.docId); });
-    EDMS.bus.on("db:changed", function () { if (g.document) setTimeout(refresh, 0); });
+    EDMS.bus.on("db:changed", function () { if (g.document) setTimeout(function () { (ui.afterPointer || function (fn) { fn(); })(refresh); }, 0); });
     EDMS.bus.on("ui:refresh", function () { if (g.document) refresh(); });
     EDMS.bus.on("asof:changed", function () { if (g.document) refresh(); });
   }

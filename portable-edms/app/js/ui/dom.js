@@ -1,4 +1,4 @@
-// DOM helpers: h() element builder, toast, modal, confirm, prompt, download.
+// DOM helpers: h() element builder, toast, modal, confirm, prompt, download, afterPointer.
 // Text always goes in as text nodes / attributes (never innerHTML), because titles and other
 // values come from CSV imports and a shared data file.
 // The DOM is touched only inside these functions, so the file loads in Node.
@@ -118,8 +118,25 @@
     setTimeout(function () { g.URL.revokeObjectURL(url); }, 1000);
   }
 
+  // Holds re-renders while a mouse button or finger is down. Pressing a button blurs a text field
+  // whose change event commits; re-rendering at that moment replaced the pressed button, so its
+  // click was lost (press again). Held work runs just after pointerup, which is after the click.
+  function pointerGate(target, setTimer) {
+    var down = false, queue = [];
+    function flush() { var q = queue; queue = []; q.forEach(function (fn) { fn(); }); }
+    function release() { if (!down) return; down = false; setTimer(flush, 0); }
+    target.addEventListener("pointerdown", function () { down = true; }, true);
+    target.addEventListener("pointerup", release, true);
+    target.addEventListener("pointercancel", release, true);
+    return function later(fn) { if (down) queue.push(fn); else fn(); };
+  }
+  var gate = g.document && g.document.addEventListener ? pointerGate(g.document, function (fn, ms) { return setTimeout(fn, ms); }) : null;
+  function afterPointer(fn) { if (gate) gate(fn); else fn(); }
+
   ui.h = h;
   ui.clear = clear;
+  ui.pointerGate = pointerGate;
+  ui.afterPointer = afterPointer;
   ui.toast = toast;
   ui.modal = modal;
   ui.confirm = confirm;

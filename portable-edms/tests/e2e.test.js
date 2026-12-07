@@ -97,6 +97,19 @@ function connect(target) {
           await new Promise((r) => setTimeout(r, 100));
         }
       },
+      // A real press and release at the centre of the element matching a CSS selector, with a
+      // pause between, as a person's click has (events in between run, e.g. a blur's change).
+      async press(selector, holdMs) {
+        const box = await page.eval("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); el.scrollIntoView({ block: \"center\" }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
+        const ev = { x: box[0], y: box[1], button: "left", clickCount: 1 };
+        await send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, ev));
+        await send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, ev));
+        await new Promise((r) => setTimeout(r, holdMs || 120));
+        await send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, ev));
+        await new Promise((r) => setTimeout(r, 150));
+      },
+      // Types into the focused element as a keyboard would (so its change event fires on blur).
+      async type(text) { await send("Input.insertText", { text }); },
       // Runs an async function body in the page: run("await t.click('Edit'); return 1").
       run(body) { return page.eval("(async () => { const t = window.__t; " + body + " })()"); }
     };
@@ -371,6 +384,31 @@ test("e2e: folder mode on OPFS - two saves without conflict, a backup, the lock 
   } finally {
     await chrome.quit();
     server.close();
+    try { fs.rmSync(share, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  }
+});
+
+test("e2e: a button pressed right after typing in a text field still works (Settings)", { skip, timeout: 60000 }, async () => {
+  const share = makeShare();
+  const chrome = await startChrome();
+  try {
+    const page = await chrome.open(pathToFileURL(path.join(share, "index.html")).href);
+    await page.run(`
+      EDMS.ui.askUserName = async () => "Controller";
+      EDMS.app.state.adapter = new EDMS.storage.DownloadAdapter({ dataUrl: EDMS.app.state.dataUrl, download() {} });
+      await t.click("Edit"); await t.editMode();
+      await t.tab("settings");
+      t.lab("New party name").value = "Gamma Co";
+      const pn = t.lab("Project name"); pn.focus(); pn.select();
+      Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Add party").id = "add-party-under-test";
+      return 1;`);
+    await page.type("Renamed project");
+    // Pressing the button blurs the project name: its change commits and the view refreshes.
+    await page.press("#add-party-under-test");
+    assert.deepStrictEqual(await page.run(`const s = EDMS.app.state.db.settings;
+      return [s.projectName, s.parties.some((p) => p.name === "Gamma Co")];`), ["Renamed project", true]);
+  } finally {
+    await chrome.quit();
     try { fs.rmSync(share, { recursive: true, force: true }); } catch (e) { /* ignore */ }
   }
 });
