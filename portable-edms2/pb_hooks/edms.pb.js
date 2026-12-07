@@ -1,0 +1,85 @@
+/// <reference path="../pb_data/types.d.ts" />
+// PortableEDMS 2 routes and hooks. Handlers run in pooled VMs and cannot see this file's
+// top-level variables: each handler require()s what it needs.
+
+onBootstrap((e) => {
+  e.next();
+  require(`${__hooks}/lib/auth.js`).seedIfEmpty(e.app);
+});
+
+routerAdd("GET", "/api/edms/ping", (e) => {
+  const paths = require(`${__hooks}/lib/paths.js`);
+  return e.json(200, { ok: true, root: paths.root() });
+});
+
+// Login logging. The password check itself happens in e.next().
+onRecordAuthWithPasswordRequest((e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  const activity = require(`${__hooks}/lib/activity.js`);
+  const rec = e.record || auth.findUser(e.app, e.identity);
+  const who = rec ? rec.getString("username") : String(e.identity || "");
+  const role = rec ? rec.getString("role") : "";
+  if (rec && !rec.getBool("active")) {
+    activity.log(e.app, { username: who, role: role, action: "login_failed", summary: who + " tried to log in: account disabled" });
+    throw new ForbiddenError("Your account is disabled");
+  }
+  try {
+    e.next();
+  } catch (err) {
+    activity.log(e.app, { username: who, role: role, action: "login_failed", summary: who + " entered a wrong PIN or user name" });
+    throw err;
+  }
+  const at = activity.now();
+  rec.set("previousLoginAt", rec.getString("lastLoginAt"));
+  rec.set("lastLoginAt", at);
+  e.app.save(rec);
+  activity.log(e.app, { username: who, role: role, action: "login", summary: who + " logged in", at: at });
+}, "users");
+
+routerAdd("GET", "/api/edms/login-names", (e) => {
+  const recs = e.app.findRecordsByFilter("users", "active = true", "username", 0, 0);
+  return e.json(200, recs.map((r) => ({ username: r.getString("username"), name: r.getString("name") })));
+});
+
+routerAdd("GET", "/api/edms/me", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    return e.json(200, auth.currentUser(e));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+// Change my PIN: {old, pin}. Returns a new token (changing the PIN ends the old sessions).
+routerAdd("POST", "/api/edms/pin", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  const activity = require(`${__hooks}/lib/activity.js`);
+  try {
+    const rec = auth.currentUserRecord(e);
+    const body = e.requestInfo().body || {};
+    const oldPin = String(body.old == null ? "" : body.old);
+    const pin = String(body.pin == null ? "" : body.pin);
+    if (!rec.validatePassword(oldPin)) throw auth.fail(400, "BAD_PIN", "The current PIN is wrong");
+    if (!auth.PIN_RE.test(pin)) throw auth.fail(400, "BAD_PIN", "The new PIN must be exactly 4 digits");
+    if (pin === "0000") throw auth.fail(400, "BAD_PIN", "Choose a PIN other than 0000");
+    rec.setPassword(pin);
+    rec.set("mustChangePin", false);
+    e.app.save(rec);
+    activity.log(e.app, { username: rec.getString("username"), role: rec.getString("role"), action: "pin", summary: rec.getString("username") + " changed their PIN" });
+    return e.json(200, { ok: true, token: rec.newAuthToken() });
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+routerAdd("POST", "/api/edms/logout", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  const activity = require(`${__hooks}/lib/activity.js`);
+  try {
+    const u = auth.currentUser(e);
+    activity.log(e.app, { username: u.username, role: u.role, action: "logout", summary: u.username + " logged out" });
+    return e.json(200, { ok: true });
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});

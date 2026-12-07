@@ -132,8 +132,6 @@ const errors = M.validateDb(db);
 if (errors.length) { console.error(errors.slice(0, 10).join("\n")); process.exit(1); }
 const out = path.join(__dirname, "sample-data.js");
 fs.writeFileSync(out, "window.EDMS_DATA = " + JSON.stringify(db, null, 1) + ";\n");
-// The same file is shipped as the demo project that demo.html opens.
-fs.copyFileSync(out, path.join(__dirname, "..", "..", "demo", "demo-data.js"));
 const counts = {};
 Object.values(E.status.all(db, "2026-12-06")).forEach((s) => { counts[s.state] = (counts[s.state] || 0) + 1; });
 console.log("wrote " + out + ": " + db.documents.length + " docs, " + db.revisions.length + " revisions, " +

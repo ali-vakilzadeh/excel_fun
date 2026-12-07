@@ -139,7 +139,15 @@
    "status": "pending",
    "sessionBudget": "full session",
    "dependsOn": [],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-07 started (native, on main). Ledger: this executionLog (user preference), not the executing-plans workspace scripts, which expect a markdown plan.",
+    "Ruling: seed 12 accounts, not 13. The user's list (2 sys admin, 2 DCC, 5 vendors, 1 agent, 1 client, 1 viewer) adds up to 12; '13' in the spec and plan was a counting slip. Cost if wrong: one more account to add through the sys admin screen (WP7).",
+    "Ruling: start-edms.cmd asks for the PocketBase maintenance account (superuser e-mail and password) on first start and creates it with 'superuser upsert' before serve, writing pb_data/edms-setup-done.txt. Why: spec section 5 says the superuser is created at setup, and without one PocketBase opens a browser tab with its installer page on every fresh start (the user saw many of these during the planning spikes). Cost if wrong: a prompt at first start the user did not ask for.",
+    "Ruling: POST /api/edms/pin also returns {token}: changing the PIN invalidates the old token in PocketBase, so the browser needs the new one. Cost if wrong: none (an extra field).",
+    "Ruling: route errors are {code, message} with the HTTP status (auth.fail/auth.send in pb_hooks/lib/auth.js); errors from PocketBase's own auth-with-password route keep PocketBase's {status, message, data} form. Both carry .message, which is what the browser shows.",
+    "Ruling: tests/server-harness.test.js adds a third test: the harness's superuser exists before serve and the server output never contains the installer link (pbinstal).",
+    "Status at pause: all T0.1-T0.3 files written (get-pocketbase.ps1, start-edms.cmd, placeholder index.html, README stub, .gitignore, load.js, make-sample.js, tests/helpers/server.js, server-harness and server-auth tests, pb_hooks/edms.pb.js and lib/{paths,core,auth,activity}.js, the migration). git mv into pb_public is staged. NOT yet done: the git rm of the 'delete' list, downloading PocketBase, any test run, any commit. Shell commands that change files were blocked: the auto-mode safety check returned no verdict, repeatedly."
+   ],
    "goal": "PocketBase runs from portable-edms2 with all collections, the 13 seeded users and PIN login; server tests run it on a temporary folder.",
    "tasks": [
     {

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const APP_JS = path.join(__dirname, "..", "..", "app", "js");
+const APP_JS = path.join(__dirname, "..", "..", "pb_public", "app", "js");
 
 // Returns {EDMS, ctx}; ctx is the vm global (window), for tests that need EDMS_DATA etc.
 function loadWithContext(relFiles) {
