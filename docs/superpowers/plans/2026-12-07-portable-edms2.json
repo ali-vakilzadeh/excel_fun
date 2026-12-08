@@ -1604,7 +1604,7 @@
   {
    "id": "WP7",
    "title": "Sys admin: users, project, progress map, snapshots and restore, activity log",
-   "status": "in-progress",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP6"
@@ -1634,7 +1634,10 @@
      "T7.3 Ruling: Export CSV writes every row that matches the filters, read 500 at a time (not only the page on screen) - cost if wrong: a very long log takes many requests to export.",
      "T7.3 Ruling: the reply also carries perPage, and a bad date gives 400 BAD_REQUEST; the pager buttons say Newer and Older (newest first) - cost if wrong: none beyond wording.",
      "T7.3 Note: the panel reloads its rows each time its tab or the dashboard redraws; filters only apply on Show (or Enter in User), and the applied filters and page are kept across redraws.",
-     "T7.3 done 351/351 (server-activity 5, admin 7, e2e-dcc activity checks)"
+     "T7.3 done 351/351 (server-activity 5, admin 7, e2e-dcc activity checks)",
+     "Final review: self-review (no subagent tool) of 4d3ea0c^..29c62eb against reviewFocus RF3 (owner T7.2) and the WP7 goal. RF3 is covered by server-snapshots 'RF3: restore goes back...' (TR numbers never reused, users and PINs kept, one restore row, lastState per document). Admin routes are guarded by requireRole sysadmin (activity: sysadmin and dcc); every activity filter is a bound param. No Critical or Important finding.",
+     "Final: minor (deferred): a % or _ typed in the activity User filter acts as a wildcard in the list (PocketBase ~) but literally in the count ($dbx.like escapes it), so 'Rows x of N' can be off for such input.",
+     "Final: minor (deferred): on the DCC dashboard, filter text typed but not yet applied is lost when a data change redraws the dashboard (the Admin tab keeps it while a field has focus)."
    ],
    "goal": "The sys admin manages accounts, the project name and the progress map, restores a daily snapshot, and reads the activity log.",
    "tasks": [
