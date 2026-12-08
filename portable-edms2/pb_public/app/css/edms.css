@@ -259,12 +259,13 @@ tr.is-new td { font-weight: 600; }
 
 /* ---- progress panels (ui/progress-view.js) ---- */
 .pv-grid { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
-.count-table { width: auto; min-width: 200px; }
+table.reg.count-table { width: auto; min-width: 220px; }
 .count-table caption { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 2px 0 4px; }
 .pv-tile { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 4px 0 10px; }
 .pv-hero { font-family: var(--display); font-size: 36px; font-weight: 600; line-height: 1; color: var(--ink); }
 .pv-missing { color: var(--revise); }
-.pv-groups { width: auto; min-width: 420px; }
+table.reg.pv-groups { width: auto; min-width: 520px; }
+.dash-sec h3 .select { font-weight: 400; font-size: 13px; }
 .pv-bar { width: 160px; }
 .pv-meter { display: block; height: 8px; border-radius: 4px; background: #e7e7e7; overflow: hidden; }
 .pv-meter-fill { display: block; height: 100%; border-radius: 4px; background: #2370cd; }

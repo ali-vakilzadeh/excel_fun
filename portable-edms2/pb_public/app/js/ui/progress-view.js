@@ -173,14 +173,14 @@
     return h("table", { class: "reg list dash-table count-table" },
       h("caption", null, caption),
       h("tbody", null, rows.map(function (r) {
-        return h("tr", null, h("td", null, chipFor ? chipFor(r) : r.label), h("td", { class: "num" }, String(r.n)));
+        return h("tr", null, h("td", null, chipFor ? chipFor(r) : r.label), h("td", { class: "num" }, fmt(r.n)));
       })));
   }
 
   function summaryPanel(db, asOf, statuses) {
     var s = summaryData(db, asOf, statuses);
     var box = h("section", { class: "sec dash-sec", "data-section": "summary" },
-      h("h2", null, "Summary ", h("span", { class: "dash-n" }, "(" + s.total + " document" + (s.total === 1 ? "" : "s") + ")")));
+      h("h2", null, "Summary ", h("span", { class: "dash-n" }, "(" + fmt(s.total) + " document" + (s.total === 1 ? "" : "s") + ")")));
     if (!s.total) { box.appendChild(h("div", { class: "sub dash-empty" }, "No documents yet.")); return box; }
     box.appendChild(h("div", { class: "pv-grid" },
       countTable("By state", s.byState, function (r) { return h("span", { class: "state state-" + r.code }, r.label); }),
@@ -199,8 +199,8 @@
         return h("th", { scope: "col", class: i && i < 3 ? "num" : null }, c);
       }))),
       h("tbody", null, rows.map(function (r) {
-        return h("tr", null, h("td", null, r.label), h("td", { class: "num" }, String(r.docs)),
-          h("td", { class: "num" }, String(round1(r.manHours))), h("td", { class: "pv-bar" }, meter(r.pct)),
+        return h("tr", null, h("td", null, r.label), h("td", { class: "num" }, fmt(r.docs)),
+          h("td", { class: "num" }, fmt(r.manHours)), h("td", { class: "pv-bar" }, meter(r.pct)),
           h("td", { class: "num" }, r.pct + "%"));
       })));
   }
@@ -217,7 +217,7 @@
     var box = h("section", { class: "sec dash-sec", "data-section": "progress" }, h("h2", null, "MDL progress"));
     box.appendChild(h("div", { class: "pv-tile" },
       h("div", { class: "pv-hero", "data-pct": o.pct }, o.pct + "%"),
-      h("div", { class: "sub" }, fmt(o.earned) + " of " + fmt(o.manHours) + " man-hours earned, " + o.docs + " document" + (o.docs === 1 ? "" : "s")),
+      h("div", { class: "sub" }, fmt(o.earned) + " of " + fmt(o.manHours) + " man-hours earned, " + fmt(o.docs) + " document" + (o.docs === 1 ? "" : "s")),
       o.missingManHours ? h("div", { class: "sub pv-missing" }, o.missingManHours + " document" + (o.missingManHours === 1 ? " has" : "s have") + " no man-hours") : null));
     box.appendChild(h("h3", null, "By originator"));
     box.appendChild(groupTable("Originator", p.byVendor));

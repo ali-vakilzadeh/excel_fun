@@ -299,3 +299,25 @@ test("progress panels: the viewer lands on its dashboard (status changes, summar
   E.app = { state: { user: U.viewer, db: { settings: { mdlImportedAt: "2026-01-01" } } } };
   assert.equal(sh.defaultTab(), "dashboard");
 });
+
+test("status changes: fetched once per user and db version, never for vendors; a reply redraws only while the panel is still shown", async () => {
+  const { E } = fixture();
+  const D = E.ui.dashboard;
+  const asked = [];
+  E.http = { request: (p) => { asked.push(p); return Promise.resolve({ rows: [{ at: "2026-02-01 09:00:00Z", docNo: "V1-001", username: "dcc1", details: { from: "a", to: "b" } }] }); } };
+  let shown = true, redraws = 0;
+  const container = { querySelector: (sel) => (shown && sel === "[data-section=statusChanges]" ? {} : null) };
+  const st = { user: U.viewer, version: 7 };
+  await D.loadChanges(container, st, () => redraws++);
+  assert.deepStrictEqual(asked, ["/api/edms/status-changes?limit=50"]);
+  assert.equal(redraws, 1);
+  assert.equal(D.changes().rows.length, 1);
+  await D.loadChanges(container, st, () => redraws++);
+  assert.equal(asked.length, 1, "same user and version: no second read");
+  shown = false;
+  await D.loadChanges(container, { user: U.viewer, version: 8 }, () => redraws++);
+  assert.equal(asked.length, 2);
+  assert.equal(redraws, 1, "another tab is shown: no redraw over it");
+  await D.loadChanges(container, { user: U.vendor1, version: 9 }, () => redraws++);
+  assert.equal(asked.length, 2, "never for a vendor");
+});

@@ -1443,7 +1443,7 @@
   {
    "id": "WP6",
    "title": "DCC and viewer dashboards; progress panels; AB-FB; man-hours in the register",
-   "status": "in-progress",
+   "status": "done",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP5"
@@ -1487,7 +1487,14 @@
        "T6.2 Ruling: the 'not linked to a reviewer' message now shows only for client and agent users with no sections (the viewer's empty work list is expected) — none",
        "T6.2 Note: timing at 10k documents (make-big buildDb, 50k revisions, 1,040 transmittals; Node): status.all 252 ms, summary + progress 45 ms, the 11-month replay 1.6-2.1 s — right at the 2 s budget; the cutoff is checked after each month, so the worst blocking is about 2.2 s before the line hides",
        "T6.2 Note: the pure builders and the monthly cache and panels() tests were written test-first (watched fail); the DOM wiring is covered by e2e-dcc (viewer panels in order, the DCC's two panels last)",
-       "T6.2 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 323/323, 0 skipped"
+       "T6.2 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 323/323, 0 skipped",
+       "WP6 exit: CDP screenshots of the DCC, vendor1, agent, client and viewer dashboards on the 10k make-big data (scratchpad, not committed) looked at; fixed from them: the count tables and the by-originator table stretched full width (table.reg's width won) and large numbers had no thousands separators",
+       "WP6 exit: in Chrome at 10k documents the viewer's monthly line rendered (11 months, under the 2 s budget); admin1 lands on the register (no dashboard), as ruled",
+       "Final review: self-review (no subagent tool)",
+       "Final: fixed a status-changes reply redrew the dashboard over another tab (every tab draws into #view, so isConnected was always true) — dashboard.test.js 'status changes: fetched once per user and db version...' RED→GREEN, suite 324/324",
+       "Final: Ruling: a failed status-changes read is not retried until the db version changes — the panel says so quietly and the next change refetches — cost if wrong: a viewer sees the error line until something changes or they reload",
+       "Final: minor (deferred): the chosen progress grouping field and the sticky 'hidden' monthly line are kept per page, not per user, so a different user logging in on the same page inherits them",
+       "WP6 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 324/324, 0 skipped"
       ]
      },
      "interfaces": {
@@ -1806,7 +1813,11 @@
     "DCC (forwarding comments, WP5): the Transmittals form 'Forward to originator' now also releases the forwarded revision's comment sheets to the document's originator (when the transmittal goes to that originator), so the vendor sees them on its dashboard and can answer them; a sheet released this way cannot be forwarded again with Forward comments.",
     "Disabled while working (WP5): if the sys admin disables a user while a compose or return form is open, Send shows 'Your account is disabled' and the form stays open; nothing is sent.",
     "DCC (deleting, WP5): a transmittal on which comment sheets were forwarded cannot be deleted ('comment sheets were forwarded on it'), whether made with Forward comments or the Transmittals form.",
-    "Open question for the owner, to settle before T8.1: a vendor can see that a reviewer's transmittal carrying its document came in (not its result) before the controller forwards the comments (WP1 deferred minor)."
+    "Open question for the owner, to settle before T8.1: a vendor can see that a reviewer's transmittal carrying its document came in (not its result) before the controller forwards the comments (WP1 deferred minor).",
+       "DCC dashboard (WP6): four lists (from vendors with a Forward dialog, from the review agent, from the client, addition requests with Approve/Reject); Upload MDL appears until the MDL is imported; Add document opens a new document.",
+       "As-Built (WP6): in edit mode the DCC marks a closed AFC, AFD or AFP document 'As-Built - Final Book' with a date, or clears it.",
+       "Summary and progress (WP6): every dashboard ends with a summary (documents by state, ball in court, target final status) and MDL progress (earned of planned man-hours, by originator, and by a field you choose); each user sees only the documents they can read. Documents without man-hours are counted and named in a line.",
+       "Viewer (WP6): the viewer lands on a dashboard of the last 50 status changes, the summary, progress and a monthly progress line (with a 'Show as table' view); on very large registers the line is replaced by 'Monthly line hidden: too many documents' for the rest of the session."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [

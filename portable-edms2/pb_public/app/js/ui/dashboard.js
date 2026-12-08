@@ -494,20 +494,23 @@
   var monthly = null;                 // ui.progressView.monthlyCache(), made on first use
 
   // The last status changes, read from the server once per user and db version (never for vendors:
-  // the server refuses them, and only the viewer's dashboard shows the panel).
-  function loadChanges(container, s) {
+  // the server refuses them, and only the viewer's dashboard shows the panel). redraw() runs when
+  // the reply lands, only while the panel is still on screen: every tab draws into the same #view.
+  // Returns the request's promise (or null when nothing is read).
+  function loadChanges(container, s, redraw) {
     var key = s.user.id + ":" + s.version;
-    if (changes.key === key || s.user.role === "vendor") return;
+    if (changes.key === key || s.user.role === "vendor") return null;
     changes.key = key;
     changes.error = null;
-    EDMS.http.request("/api/edms/status-changes?limit=50").then(function (body) {
+    function done() { if (changes.key === key && container.querySelector("[data-section=statusChanges]")) redraw(); }
+    return EDMS.http.request("/api/edms/status-changes?limit=50").then(function (body) {
       if (changes.key !== key) return;
       changes.rows = ui.progressView.statusRows(body && body.rows);
-      if (container.isConnected) render(container);
+      done();
     }, function () {
       if (changes.key !== key) return;
       changes.error = "The status changes could not be read just now.";
-      if (container.isConnected) render(container);
+      done();
     });
   }
 
@@ -516,7 +519,7 @@
     if (!pv) return;
     panels(user).forEach(function (id) {
       if (id === "statusChanges") {
-        loadChanges(container, s);
+        loadChanges(container, s, function () { render(container); });
         scroll.appendChild(pv.statusChangesPanel(changes.rows, changes.error));
       } else if (id === "summary") {
         scroll.appendChild(pv.summaryPanel(db, asOf, all));
@@ -529,7 +532,8 @@
     });
   }
 
-  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, panels: panels, render: render, forwardPlan: forwardPlan,
+  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, panels: panels, render: render, loadChanges: loadChanges,
+    changes: function () { return changes; }, forwardPlan: forwardPlan,
     ticked: function (id) { return Object.keys(ticked[id || "ball"] || {}); } };
   if (ui.registerTab) {
     ui.registerTab({ id: "dashboard", label: "My dashboard", render: render, refresh: render,
