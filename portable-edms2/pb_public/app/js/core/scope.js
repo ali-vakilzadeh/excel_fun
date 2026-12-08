@@ -17,10 +17,11 @@
   // Readers of the whole project get a deep copy without runtime fields (any key starting '__').
   // A vendor (and any unknown role) gets a copy built only from what is known to be theirs or
   // needed: its own documents and their revisions; transmittals carrying one of them, trimmed to
-  // those items, with file and notes hidden unless the vendor sent or received it, and
-  // counterparties other than the controller, the reviewers and itself hidden; comment sheets on
-  // its documents once forwarded; reply sheets on its documents; its own addition requests; the
-  // settings the app knows, with parties trimmed to itself, the controller and the reviewers.
+  // those items (a reviewer's return only for items whose comments were forwarded), with file and
+  // notes hidden unless the vendor sent or received it, and counterparties other than the
+  // controller, the reviewers and itself hidden; comment sheets on its documents once forwarded;
+  // reply sheets on its documents; its own addition requests; the settings the app knows, with
+  // parties trimmed to itself, the controller and the reviewers.
   // Unknown top-level keys, settings keys and collections are dropped.
   function forUser(db, user) {
     if (EDMS.roles.readsAll(user)) {
@@ -54,9 +55,17 @@
       },
       revisions: function () { return list("revisions").filter(mine).map(copy); },
       transmittals: function () {
+        // A transmittal that came in from someone else (a reviewer's return) shows a document only
+        // once the DCC has forwarded a comment sheet of that return on it (owner's ruling, WP8).
+        var released = Object.create(null);
+        list("commentSheets").forEach(function (c) {
+          if (c.trId && c.forwardedTrId && mine(c)) released[c.trId + "|" + c.docId + "|" + c.revId] = true;
+        });
+        function shown(t, it) { return t.direction !== "in" || t.fromId === me || !!released[t.id + "|" + it.docId + "|" + it.revId]; }
         var out = [];
         list("transmittals").forEach(function (t) {
-          var items = (t.items || []).filter(mine).map(function (it) { return { docId: it.docId, revId: it.revId }; });
+          var items = (t.items || []).filter(function (it) { return mine(it) && shown(t, it); })
+            .map(function (it) { return { docId: it.docId, revId: it.revId }; });
           if (!items.length) return;
           var o = pick(t, TR_FIELDS);
           o.items = items;

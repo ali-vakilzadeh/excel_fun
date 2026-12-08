@@ -1861,7 +1861,9 @@
      "Snapshots (WP7): Admin > Snapshots > Restore puts the project data back as it was in that snapshot, after a warning that everything entered since will be lost. Users, PINs and the activity log are kept, and TR and sheet numbers already handed out are never given again.",
      "Snapshots (WP7): before each restore the server saves the current data as a 'Before a restore' snapshot (the newest 3 kept), so a restore can be undone by restoring that one. Files uploaded after the snapshot stay in dcc-files but are no longer linked; a vendor account added after the snapshot with a new company must be linked again.",
      "Activity log (WP7): the sys admin (Admin tab) and the document controller (bottom of My dashboard) read the activity log, newest first, 50 rows a page. Filter by dates (whole days), part of a user name, or an action, then press Show.",
-     "Activity log (WP7): Export CSV saves every row that matches the filters (not only the page shown) as activity-YYYY-MM-DD.csv, ready for Excel; a cell that starts with = + - or @ gets a leading apostrophe."
+     "Activity log (WP7): Export CSV saves every row that matches the filters (not only the page shown) as activity-YYYY-MM-DD.csv, ready for Excel; a cell that starts with = + - or @ gets a leading apostrophe.",
+     "2026-12-08 Open question settled by the owner: hide until forwarded. A vendor's copy (core/scope.js) now lists a document on a transmittal that came in from someone else (a reviewer's return) only once the DCC has forwarded a comment sheet of that return on it; a return with nothing forwarded is not in the vendor's copy at all. Tests: scope 'a reviewer's return with nothing forwarded yet...' and the updated 'own records kept...' RED->GREEN; suite 353/353.",
+     "Vendor privacy (WP8, for the README): a vendor sees nothing of a reviewer's answer - not even that it came in - until the controller forwards the comments; until then the document shows Under review for the vendor."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [

@@ -105,9 +105,10 @@ test("vendor scope: own records kept, shared TR-OUT trimmed, CRS only once forwa
   assert.deepStrictEqual(v.commentSheets.map((c) => c.id), [crsC.id]);
   assert.equal(v.commentSheets.some((c) => c.id === crsB.id), false);
   assert.deepStrictEqual(v.replySheets.map((r) => r.number), ["RPL-0002"]);
-  // The reviewer's return carries no result: the vendor learns nothing before the DCC forwards.
+  // The reviewer's return shows only the documents whose comments the DCC has forwarded (owner,
+  // WP8): u1b came back but is not forwarded, so the vendor does not even see that it came in.
   const ret = v.transmittals.find((t) => t.id === back.tr.id);
-  assert.deepStrictEqual(ret.items, [{ docId: u1b.id, revId: r1b.id }, { docId: u1c.id, revId: r1c.id }]);
+  assert.deepStrictEqual(ret.items, [{ docId: u1c.id, revId: r1c.id }]);
   assert.deepStrictEqual([ret.fromId, ret.toId, ret.file, ret.notes], ["p_A", "p_CTRL", null, null]);
   v.transmittals.forEach((t) => t.items.forEach((it) => assert.deepStrictEqual(Object.keys(it).sort(), ["docId", "revId"])));
   assert.deepStrictEqual(v.additionRequests.map((a) => a.number), ["AR-0002"]);
@@ -131,6 +132,23 @@ test("deliberate gap (spec 14): returned but not forwarded -> DCC sees With cont
   const mine = E.status.of(E.scope.forUser(db, U.vendor1), u1b.id, "2026-02-10");
   assert.deepStrictEqual([full.state, full.ball], ["WITH_CTRL", "Controller"]);
   assert.deepStrictEqual([mine.state, mine.ball], ["UNDER_REVIEW", "A"]);
+  // Nothing tells the vendor that A answered: no transmittal from A lists u1b.
+  const v = plain(E.scope.forUser(db, U.vendor1));
+  assert.equal(v.transmittals.some((t) => t.fromId === "p_A" && t.items.some((it) => it.docId === u1b.id)), false);
+});
+
+test("a reviewer's return with nothing forwarded yet is not in the vendor's copy at all; it appears once forwarded", () => {
+  const { E, M, A, db, u1b, r1b, crsB, back } = fixture();
+  // A second return from B on u1b only.
+  const ret2 = A.receiveFromReviewer(db, { reviewer: "B", date: "2026-02-07", items: [{ docId: u1b.id, revId: r1b.id, result: "CM" }] });
+  let v = plain(E.scope.forUser(db, U.vendor1));
+  assert.equal(v.transmittals.some((t) => t.id === ret2.tr.id), false);
+  // The DCC forwards A's sheet: A's return now lists u1b; B's return stays hidden.
+  const fwd = A.forwardToOriginator(db, { date: "2026-02-08", toId: "p_V1", items: [{ docId: u1b.id, revId: r1b.id }] });
+  M.update(db, "commentSheets", crsB.id, { forwardedTrId: fwd.id });
+  v = plain(E.scope.forUser(db, U.vendor1));
+  assert.ok(v.transmittals.find((t) => t.id === back.tr.id).items.some((it) => it.docId === u1b.id));
+  assert.equal(v.transmittals.some((t) => t.id === ret2.tr.id), false);
 });
 
 test("non-vendors get a deep copy without runtime fields; forUser never mutates its input", () => {
