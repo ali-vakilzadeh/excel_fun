@@ -230,6 +230,15 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
       " await t.set(" + JSON.stringify('input[aria-label="User name"]') + ", 'acme5', m); await t.click('Save', m);");
     await a.waitFor("document.querySelector('tr[data-user=acme5]') && !document.querySelector('.overlay .modal')", 10000);
     await s.login("acme5", "0000");
+    // Restore the start snapshot (empty project, IFR 30): the warning, then the data goes back; users stay.
+    await a.waitFor("document.querySelectorAll('#admin-snapshots-list tbody tr').length === 1", 10000);
+    await a.run("await t.click('Restore', t.el('#admin-snapshots-list'));");
+    assert.match(await a.eval("window.__t.modal().textContent"), /Everything entered after .* will be lost[.] Users, PINs and the activity log are kept[.]/);
+    await a.run("await t.click('Restore', t.modal());");
+    await until("documents gone after the restore", async () => a.eval("EDMS.app.state.db.documents.length"), (x) => x === 0);
+    await a.waitFor("document.querySelector('[data-code=IFR]') && document.querySelector('[data-code=IFR]').value === '30'", 10000);
+    await a.waitFor("document.querySelectorAll('#admin-snapshots-list tbody tr').length === 2", 10000);
+    await s.login("acme5", "0000");
     assert.deepStrictEqual(a.consoleErrors(), []);
   } finally {
     for (const pg of pages) await pg.close();

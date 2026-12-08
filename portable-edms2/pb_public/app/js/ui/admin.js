@@ -72,9 +72,17 @@
     return [];
   }
 
+  // The confirm text of a restore (spec 13).
+  function restoreWarning(snap) {
+    var at = String(snap.takenAt || "").replace("T", " ").slice(0, 16);
+    return "Everything entered after " + at + " will be lost. Users, PINs and the activity log are kept.";
+  }
+  function snapshotLabel(snap) { return snap.kind === "daily" ? "Daily" : "Before a restore"; }
+
   // ---- UI -----------------------------------------------------------------------------------
   var containerEl = null;
   var usersCache = null;   // the last list fetched, so a redraw does not flash an empty table
+  var snapsCache = null;
 
   function st() { return EDMS.app.state; }
   function h() { return ui.h.apply(null, arguments); }
@@ -259,6 +267,54 @@
       h("div", { id: "admin-users-list" })));
   }
 
+  // ---- snapshots ----------------------------------------------------------------------------
+  function loadSnapshots() {
+    return http().admin("GET", "/api/edms/snapshots").then(function (list) {
+      snapsCache = list;
+      if (shown()) drawSnapshots();
+      return list;
+    }, function (e) {
+      if (shown()) ui.toast(msgOf(e), "error");
+    });
+  }
+
+  function restoreSnapshot(snap) {
+    ui.confirm("Restore the snapshot of " + snap.takenAt.replace("T", " ").slice(0, 16) + " (" + snap.name + ")? " + restoreWarning(snap), "Restore")
+      .then(function (yes) {
+        if (!yes) return;
+        http().admin("POST", "/api/edms/restore", { name: snap.name }).then(function (r) {
+          ui.toast("Restored " + snap.name + ". The data before it is in " + r.beforeRestore + ".");
+          if (EDMS.app.reload) EDMS.app.reload();
+          loadSnapshots();
+        }, function (e) { ui.toast(msgOf(e), "error"); });
+      });
+  }
+
+  function snapshotsTable(list) {
+    if (!list.length) return h("p", { class: "sub" }, "No snapshots yet. One is taken every day at 23:00 and when the server starts.");
+    return h("table", { class: "reg admin-snapshots" },
+      h("thead", null, h("tr", null, ["Taken", "Kind", "Documents", ""].map(function (t) { return h("th", null, t); }))),
+      h("tbody", null, list.map(function (snap) {
+        return h("tr", { "data-snapshot": snap.name },
+          h("td", null, snap.takenAt.replace("T", " ")), h("td", null, snapshotLabel(snap)),
+          h("td", { class: "num" }, snap.documents == null ? "" : String(snap.documents)),
+          h("td", { class: "actions" }, h("button", { type: "button", class: "btn btn-small", onclick: function () { restoreSnapshot(snap); } }, "Restore")));
+      })));
+  }
+
+  function drawSnapshots() {
+    var box = containerEl && containerEl.querySelector("#admin-snapshots-list");
+    if (!box) return;
+    ui.clear(box);
+    box.appendChild(snapsCache ? snapshotsTable(snapsCache) : h("p", { class: "sub" }, "Loading..."));
+  }
+
+  function snapshotsSection() {
+    return section("Snapshots", "admin-snapshots", h("div", null,
+      h("p", { class: "sub" }, "The project data as it was each day (the newest 7 kept), and before each restore (the newest 3)."),
+      h("div", { id: "admin-snapshots-list" })));
+  }
+
   function render(container) {
     containerEl = container;
     var db = st().db;
@@ -266,12 +322,14 @@
     var keep = old ? old.scrollTop : 0;
     ui.clear(container);
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Admin" },
-      h("strong", null, "Admin"), h("span", { class: "sub" }, "Project, accounts and the progress map.")));
-    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), usersSection(), progressSection(db));
+      h("strong", null, "Admin"), h("span", { class: "sub" }, "Project, accounts, the progress map and snapshots.")));
+    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), usersSection(), progressSection(db), snapshotsSection());
     container.appendChild(scroll);
     scroll.scrollTop = keep;
     drawUsers();
+    drawSnapshots();
     loadUsers();
+    loadSnapshots();
   }
 
   // After a change, re-render unless the user is typing in a field of this view.
@@ -284,6 +342,7 @@
   function isAdmin(state) { return !!(state && state.user && state.user.role === "sysadmin"); }
 
   ui.admin = { checkUsername: checkUsername, checkPin: checkPin, progressRows: progressRows, parseProgress: parseProgress,
-    partyChoices: partyChoices, render: render, refresh: refresh, loadUsers: loadUsers };
+    partyChoices: partyChoices, restoreWarning: restoreWarning, snapshotLabel: snapshotLabel,
+    render: render, refresh: refresh, loadUsers: loadUsers, loadSnapshots: loadSnapshots };
   if (ui.registerTab) ui.registerTab({ id: "admin", label: "Admin", render: render, refresh: refresh, roles: ["sysadmin"], home: isAdmin });
 })(typeof window !== "undefined" ? window : globalThis);

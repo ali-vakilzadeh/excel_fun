@@ -312,5 +312,6 @@ module.exports = {
   seedIfEmpty: seedIfEmpty,
   findUser: findUser,
   findMeta: findMeta,
-  setMeta: setMeta
+  setMeta: setMeta,
+  inTransaction: inTransaction
 };

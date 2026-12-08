@@ -1620,7 +1620,15 @@
     "T7.1 Ruling: a PATCH that changes nothing writes no activity row; 'user' rows name the changed fields and never hold a PIN value - cost if wrong: a no-op save is not visible in the log",
     "T7.1 Ruling: the sys admin lands on the new Admin tab (tab home), closing WP6's 'sysadmin gets no dashboard (left for WP7)'; spec 9's sys admin dashboard sections live on that tab (Project, Users, Progress map now; Snapshots and Activity log in T7.2/T7.3). 'My dashboard' stays in the tab bar for the sys admin - cost if wrong: one tab click",
     "T7.1 note: the Admin tab's account actions use http.admin on /api/edms/users (accounts are not in the db) and refetch the list after each change; the project name and the progress map are app.op ops, so they reach every open screen through the version poll. Browser path added to tests/e2e-dcc.test.js (lands on Admin, 12 users, 101 refused, IFR 35 saved and seen after reload, rename vendor5 to acme5 through the dialog)",
-    "T7.1 done 339/339 (server-users 10, admin 5)"
+    "T7.1 done 339/339 (server-users 10, admin 5)",
+     "T7.2 Ruling: a snapshot file starts with a small header (format, kind, takenAt, documentCount, counts) written by SQLite, and the list reads only its first 1 KB (toString of $os.openInRoot); no index file, so files placed or removed by hand are listed correctly - cost if wrong: a file with no readable header is listed with the date in its name and no count",
+     "T7.2 Ruling: the start-up snapshot is bound with $app.onServe().bindFunc (there is no onServe global in this PocketBase), the cron runs on the host's local time ($app.cron().setTimezone(new Timezone('Local'))), and a failed snapshot is only printed to the console so it never stops the server - cost if wrong: a missed day is visible only as a gap in the Snapshots list",
+     "T7.2 Ruling: every snapshot taken writes a 'snapshot' activity row (user 'system' for the daily job, the sys admin for before-restore); a day that already has its file logs nothing - cost if wrong: one extra log row per day",
+     "T7.2 Ruling: restore checks the name against the two file-name patterns (400 BAD_SNAPSHOT otherwise, 404 when missing) and the file's shape before anything is written; the restored records get new PocketBase ids and keep their EDMS ids, keys and order; lastState is set for every document with no status rows; the number floor is the higher of the current floor and the highest number in the restored data; meta.version is raised once - cost if wrong: none seen",
+     "T7.2 Ruling: a user linked to a company that the restored settings no longer hold keeps that partyId; a vendor then sees no documents until the sys admin links them again (scope only filters on it) - cost if wrong: a vendor added after the snapshot sees an empty register",
+     "T7.2 Ruling: two before-restore snapshots in the same second get a '-2' suffix; prune orders by the date in the name (not the file time), keeping the newest 7 daily and 3 before-restore files - cost if wrong: none",
+     "T7.2 note: tests/server-files.test.js RF4 now expects snapshots/ beside dcc-files/ and pb_data/ in the data root (the daily job writes it on start). Browser path added to tests/e2e-dcc.test.js: the sys admin restores the start snapshot through the confirm dialog (the spec's warning text), the documents go and IFR goes back to 30%, acme5 still logs in",
+     "T7.2 done 345/345 (server-snapshots 5, admin 6)"
    ],
    "goal": "The sys admin manages accounts, the project name and the progress map, restores a daily snapshot, and reads the activity log.",
    "tasks": [
@@ -1682,7 +1690,7 @@
     {
      "id": "T7.2",
      "title": "Daily snapshots and restore",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_hooks/lib/snapshots.js",
@@ -1837,7 +1845,10 @@
     "Sys admin (WP7): user names are 2 to 30 characters of a-z, 0-9, dot, underscore or hyphen, stored in lower case; a renamed user logs in with the new name at once and the old name stops working (and may be given to someone else).",
     "Sys admin (WP7): a PIN set by the sys admin (any 4 digits, 0000 allowed) must be changed by the user at the next login, and it logs that user out everywhere.",
     "Sys admin (WP7): adding a vendor can create its company in the same step ('New company...' with a name and code); agent, client and DCC accounts are linked to their reviewer or controller party automatically.",
-    "Sys admin (WP7): at least one active sys admin must remain, and a sys admin cannot disable their own account or remove their own sys admin role; disabling an account stops its open sessions too."
+    "Sys admin (WP7): at least one active sys admin must remain, and a sys admin cannot disable their own account or remove their own sys admin role; disabling an account stops its open sessions too.",
+     "Snapshots (WP7): the server saves the project data to snapshots/edms-YYYYMMDD.json every day at 23:00 (host time) and when it starts if today has none; the newest 7 are kept. Users, PINs, the activity log and uploaded files are not in a snapshot.",
+     "Snapshots (WP7): Admin > Snapshots > Restore puts the project data back as it was in that snapshot, after a warning that everything entered since will be lost. Users, PINs and the activity log are kept, and TR and sheet numbers already handed out are never given again.",
+     "Snapshots (WP7): before each restore the server saves the current data as a 'Before a restore' snapshot (the newest 3 kept), so a restore can be undone by restoring that one. Files uploaded after the snapshot stay in dcc-files but are no longer linked; a vendor account added after the snapshot with a new company must be linked again."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [

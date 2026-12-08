@@ -168,3 +168,49 @@ routerAdd("GET", "/api/edms/status-changes", (e) => {
     return auth.send(e, err);
   }
 });
+
+// Daily snapshots (spec 13): at 23:00 host time, and on start when today has none. A failed
+// snapshot is logged to the console and never stops the server.
+$app.cron().setTimezone(new Timezone("Local"));
+cronAdd("edms-snapshot", "0 23 * * *", () => {
+  try { require(`${__hooks}/lib/snapshots.js`).take($app, "daily"); } catch (err) { console.log("EDMS daily snapshot failed: " + err); }
+});
+
+$app.onServe().bindFunc((e) => {
+  try { require(`${__hooks}/lib/snapshots.js`).take(e.app, "daily"); } catch (err) { console.log("EDMS start snapshot failed: " + err); }
+  return e.next();
+});
+
+// The daily job now (superuser only; for tests and support): {name, taken}.
+routerAdd("POST", "/api/edms/snapshot-now", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    return e.json(200, require(`${__hooks}/lib/snapshots.js`).take(e.app, "daily"));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+}, $apis.requireSuperuserAuth());
+
+// The snapshots, newest first: [{name, takenAt, documents, kind}] (sys admin).
+routerAdd("GET", "/api/edms/snapshots", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    auth.requireRole(e, ["sysadmin"]);
+    return e.json(200, require(`${__hooks}/lib/snapshots.js`).list());
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+// Restore {name} (sys admin): the project data goes back to the snapshot; users, PINs and the log stay.
+routerAdd("POST", "/api/edms/restore", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const admin = auth.requireRole(e, ["sysadmin"]);
+    const body = JSON.parse(JSON.stringify(e.requestInfo().body || {}));
+    const name = body && typeof body === "object" ? String(body.name == null ? "" : body.name) : "";
+    return e.json(200, require(`${__hooks}/lib/snapshots.js`).restore(e.app, admin, name));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});

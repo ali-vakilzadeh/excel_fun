@@ -279,6 +279,7 @@ table.reg.pv-groups { width: auto; min-width: 520px; }
 
 /* Admin tab */
 table.reg.admin-progress { width: auto; min-width: 420px; }
+table.reg.admin-snapshots { width: auto; min-width: 420px; }
 .admin-progress .pct-input { width: 5em; }
 .admin-users tr.inactive td { color: var(--ink-soft); }
 .admin-users td.actions { white-space: nowrap; }

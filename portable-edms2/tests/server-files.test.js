@@ -219,7 +219,7 @@ describe("server uploads and the file route", () => {
     assert.equal(fs.readFileSync(path.join(dccFiles, "V1/V1-003/A/taken.pdf"), "utf8"), "already there");
     assert.deepStrictEqual(list(path.join(dccFiles, "V1/V1-003/A")),
       ["_.htaccess.pdf", "_CON.pdf", "_lpt1.final.pdf", "a b_c_d.pdf", "same (2).pdf", "same.pdf", "taken (2).pdf", "taken.pdf", "up.pdf", "y.pdf"]);
-    assert.deepStrictEqual(list(s.root).sort(), ["dcc-files", "pb_data"], "nothing written outside dcc-files");
+    assert.deepStrictEqual(list(s.root).sort(), ["dcc-files", "pb_data", "snapshots"], "nothing written outside dcc-files (snapshots/ is the daily job's)");
   });
 
   serverTest("RF1: an upload op takes no made-up paths, and every {upload} must name a part", async () => {

@@ -64,3 +64,11 @@ test("admin.partyChoices: vendors pick an originator company (not a reviewer's);
   assert.deepStrictEqual(plain(A.partyChoices(db, "viewer")), []);
   assert.deepStrictEqual(plain(A.partyChoices(db, "sysadmin")), []);
 });
+
+test("admin.restoreWarning names the snapshot's date and what is kept; snapshotLabel names the kind", () => {
+  const { A } = world();
+  assert.equal(A.restoreWarning({ name: "edms-20261207.json", takenAt: "2026-12-07T23:00:04", kind: "daily" }),
+    "Everything entered after 2026-12-07 23:00 will be lost. Users, PINs and the activity log are kept.");
+  assert.equal(A.snapshotLabel({ kind: "daily" }), "Daily");
+  assert.equal(A.snapshotLabel({ kind: "before-restore" }), "Before a restore");
+});
