@@ -1,7 +1,9 @@
 // Takes the README screenshots: starts the real server on a temporary folder (tests/helpers/server),
 // runs one review cycle through the UI in headless Chrome as each role, and captures the screens.
 // Usage (from the repo root): node portable-edms2/tools/screenshots.js
-// Writes portable-edms2/docs/images/*.png. Needs bin/pocketbase.exe and Chrome (env EDMS_CHROME).
+// Writes portable-edms2/docs/images/*.png and the clickable preview portable-edms2/preview.html
+// (the same screens as static HTML, built by tools/build-preview.js). With --preview-only the
+// PNGs are left alone. Needs bin/pocketbase.exe and Chrome (env EDMS_CHROME).
 // Never touches portable-edms2/pb_data.
 "use strict";
 const LF = String.fromCharCode(10), CRLF = String.fromCharCode(13, 10);
@@ -14,6 +16,8 @@ const { openPage, hasChrome } = require("../tests/helpers/chrome");
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "docs", "images");
 const PDF = path.join(ROOT, "tests", "fixtures", "files", "real.pdf");
+const PREVIEW_ONLY = process.argv.includes("--preview-only");
+const { buildPreview } = require("./build-preview");
 
 // A small demo MDL: vendor 1 (V1), vendor 2 (V2) and the review agent's own design documents (A).
 const MDL_ROWS = [
@@ -57,10 +61,44 @@ async function tab(p, id) {
 async function tick(p, section, docNo) {
   await p.run(`t.el("[data-section=${section}] input[aria-label='Tick ${docNo}']").click(); await t.sleep();`);
 }
+// The page as static HTML for the preview: typed values, ticks and choices are copied into
+// attributes first (outerHTML keeps attributes only); the builder strips anything live.
+const screens = [];
+const FREEZE = `(() => {
+  document.querySelectorAll("input").forEach((i) => {
+    if (i.type === "checkbox" || i.type === "radio") { if (i.checked) i.setAttribute("checked", ""); else i.removeAttribute("checked"); }
+    else if (i.type !== "file" && i.type !== "password") i.setAttribute("value", i.value);
+  });
+  document.querySelectorAll("select").forEach((s) => Array.from(s.options).forEach((o) => { if (o.selected) o.setAttribute("selected", ""); else o.removeAttribute("selected"); }));
+  document.querySelectorAll("textarea").forEach((t) => { t.textContent = t.value; });
+  const st = window.EDMS && EDMS.app && EDMS.app.state;
+  return { role: st && st.user ? st.user.role : null,
+    bodyAttrs: Array.from(document.body.attributes).map((a) => [a.name, a.value]), body: document.body.innerHTML };
+})()`;
+async function grab(p, key, scrollTo) {
+  await p.waitFor("!document.getElementById('view') || document.getElementById('view').textContent.indexOf('Loading...') < 0", 10000);
+  await p.eval("document.querySelectorAll('.toast').forEach((x) => x.remove())");
+  const r = await p.eval(FREEZE);
+  screens.push(Object.assign({ key, anchor: scrollTo || null }, r));
+}
+// Every tab of a logged-in page, as "tab:<role>:<tab id>", in the state it ends in.
+async function grabTabs(p) {
+  await p.reload();
+  await p.waitFor(idle);
+  const ids = await p.eval("Array.from(document.querySelectorAll('#tabs .tab')).map((b) => b.id.slice(4))");
+  const role = await p.eval("EDMS.app.state.user.role");
+  for (const id of ids) {
+    await tab(p, id);
+    await sleep(200);
+    await grab(p, "tab:" + role + ":" + id);
+  }
+}
 // Captures the visible page once nothing is loading; toasts are removed first.
 async function shot(p, name, scrollTo) {
   await p.waitFor("document.getElementById('view').textContent.indexOf('Loading...') < 0", 10000);
   await p.eval("document.querySelectorAll('.toast').forEach((x) => x.remove())");
+  await grab(p, name.replace(/\.png$/, ""), scrollTo);
+  if (PREVIEW_ONLY) return;
   if (scrollTo) await p.eval("document.querySelector(" + JSON.stringify(scrollTo) + ").scrollIntoView({ block: 'start' })");
   await sleep(400);
   await p.screenshot(path.join(OUT, name));
@@ -149,6 +187,7 @@ async function main() {
     // ---- the client returns CM with a comment sheet, and AP ------------------------------------
     const client = await open("client", "4841");
     await client.waitFor(selected("dashboard"));
+    await grab(client, "client-dashboard");
     for (const d of SENT.slice(0, 2)) await tick(client, "review", d);
     await client.click("[data-action=return]");
     await client.waitFor("document.querySelector('form[data-kind=return] table.compose-items')");
@@ -216,6 +255,13 @@ async function main() {
     await admin.waitFor("document.querySelector('#admin-snapshots-list tr[data-snapshot]')");
     await shot(admin, "admin-users.png", "[data-section=admin-users]");
     await shot(admin, "admin-snapshots.png", "[data-section=admin-snapshots]");
+
+    // ---- every tab of every role, for the preview's tab buttons --------------------------------
+    for (const p of [v1, agent, client, dcc, viewer, admin]) await grabTabs(p);
+    const out = path.join(ROOT, "preview.html");
+    if (process.env.EDMS_PREVIEW_DUMP) fs.writeFileSync(process.env.EDMS_PREVIEW_DUMP, JSON.stringify(screens));
+    buildPreview(screens, out);
+    console.log("wrote preview.html (" + screens.length + " screens)");
 
     const errs = pages.flatMap((p) => p.consoleErrors());
     if (errs.length) console.log("console errors:" + LF + errs.join(LF));
