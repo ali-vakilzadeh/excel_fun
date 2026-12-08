@@ -2,3 +2,4 @@
 tests/fixtures/*.csv -text
 tests/fixtures/mdl-1252-semicolon.csv binary
 tests/fixtures/files/*.pdf binary
+docs/images/*.png binary

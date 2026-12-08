@@ -1,7 +1,7 @@
 // Headless Chrome over the DevTools protocol, for the end-to-end tests. Same approach as
 // tools/cdp-eval.js: Chrome is spawned directly (its own profile per page, so localStorage is
 // never shared) and killed on close or when the test process exits.
-//   openPage(url) -> {eval, run, click, type, upload, choose, waitFor, reload, consoleErrors, close}
+//   openPage(url) -> {eval, run, click, type, upload, choose, waitFor, reload, consoleErrors, screenshot, close}
 // Chrome path: env EDMS_CHROME, else the default install path. chromeTest() skips when Chrome
 // is missing, or fails instead when EDMS_REQUIRE_CHROME=1.
 "use strict";
@@ -203,6 +203,11 @@ async function openPage(url) {
     choose(selector, text) { return page.eval("window.__t.choose(" + JSON.stringify(selector) + ", " + JSON.stringify(text) + ")"); },
     reload() { return load(() => c.send("Page.reload", { ignoreCache: true })); },
     consoleErrors() { return errors.slice(); },
+    // Writes a PNG of the visible page (tools/screenshots.js).
+    async screenshot(file) {
+      const r = await c.send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(file, Buffer.from(r.data, "base64"));
+    },
     async close() {
       try { await Promise.race([c.send("Browser.close"), sleep(2000)]); } catch (_) { /* already gone */ }
       try { c.ws.close(); } catch (_) { /* closed */ }
