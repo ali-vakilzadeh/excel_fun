@@ -1443,12 +1443,16 @@
   {
    "id": "WP6",
    "title": "DCC and viewer dashboards; progress panels; AB-FB; man-hours in the register",
-   "status": "pending",
+   "status": "in-progress",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP5"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-08 started on user instruction 'check WP5 is complete and finished, then start WP6' (native, on main). WP5 check: its tasks and status are done and its log ends with the exit run; re-running its exit criterion (EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1) failed twice with 304/305: 'harness: the maintenance superuser ...' timed out waiting 10 s for PocketBase to start, with no server output. The file alone passes 3/3 and the suite passes 305/305 with --test-concurrency=4, and no pocketbase or headless Chrome was left running: start-up contention when the full suite starts many servers and Chromes at once, not a WP5 defect.",
+    "Pre-flight Ruling: tests/helpers/server.js waits up to 60 s (was 10 s) for PocketBase to start and says how long it waited — the documented test command must pass on this PC at its default concurrency; the wait ends at the first healthy answer, so passing runs are not slower — cost if wrong: a server that never starts fails after 60 s instead of 10 s. After the fix the plain command passes 305/305, 0 skipped: WP5 confirmed done.",
+    "Pre-flight: WP2 ops -> T6.1: forwardToReviewers takes one reviewers list for all its items and refuses the whole op if a reviewer originated one of them, and a document sent to one reviewer is then under review, so a second op for the other reviewer would be refused: the dashboard groups a transmittal's documents by their reviewer set and sends one op per set (each waits for the previous save, app.op refuses while busy). decideAddition {id, approve, fields | reason}, markAsBuilt {docId, date | null}, addDocument (doc panel's New document) and forwardComments {crsIds} match T6.1. T1.2 progress -> T6.1 query: EDMS.progress loads after query in index.html and in the hooks, so query.rows resolves it when called and computes stagesAll once per call; tests that load query.js now also load progress.js. WP3 GET /api/edms/status-changes -> T6.2: rows {at, username, role, docNo, key, summary, details {from, to}}, 403 for vendors, so the vendor dashboard never asks."
+   ],
    "goal": "The DCC works from three activity lists plus addition requests; everyone sees summary and progress; the viewer sees recent status changes.",
    "tasks": [
     {

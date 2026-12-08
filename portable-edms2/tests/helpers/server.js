@@ -15,7 +15,8 @@ const MIGRATIONS = path.join(BASE, "pb_migrations");
 const PUBLIC = path.join(BASE, "pb_public");
 const SU_EMAIL = "admin@edms.test";
 const SU_PASS = "Test12345!";
-const START_TIMEOUT_MS = 10000;
+// The full suite starts many servers and Chromes at once: a cold start can take well over 10 s.
+const START_TIMEOUT_MS = 60000;
 
 // Every child still running, and every server not yet stopped. A test that fails before its
 // stop() would otherwise leave pocketbase.exe running and the test process waiting for it.
@@ -88,7 +89,7 @@ async function startServer(opts) {
     exited.then(() => running.delete(child));
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { out += d; });
-    const deadline = Date.now() + START_TIMEOUT_MS;
+    const started = Date.now(), deadline = started + START_TIMEOUT_MS;
     let dead = false;
     exited.then(() => { dead = true; });
     while (Date.now() < deadline && !dead) {
@@ -99,7 +100,7 @@ async function startServer(opts) {
       await new Promise((r) => setTimeout(r, 100));
     }
     await halt();
-    throw new Error("PocketBase did not start within " + START_TIMEOUT_MS + " ms:\n" + out);
+    throw new Error("PocketBase did not start within " + START_TIMEOUT_MS + " ms (waited " + (Date.now() - started) + " ms):\n" + out);
   }
 
   async function halt() {
