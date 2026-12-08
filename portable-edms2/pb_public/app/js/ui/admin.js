@@ -112,6 +112,30 @@
     return section("Project", "admin-project", h("div", { class: "row" }, h("label", { class: "field-label" }, "Name"), input, save, msg));
   }
 
+  // Companies (spec 7, setup): the vendors' names and codes, the review agent's and the client's names.
+  function partiesSection(db) {
+    var msg = note();
+    function change(id, patch, el, old) {
+      say(msg, "");
+      try { EDMS.app.op("settings.updateParty", { args: [id, patch] }); } catch (e) { say(msg, msgOf(e)); el.value = old; }
+    }
+    var reviewerOf = {};
+    ["A", "B"].forEach(function (k) { reviewerOf[db.settings.reviewers[k].partyId] = k; });
+    var rows = (db.settings.parties || []).filter(function (p) { return p.kind !== "controller"; }).map(function (p) {
+      var name = h("input", { type: "text", class: "input", value: p.name, "data-field": "name", "aria-label": "Name of " + p.name,
+        onchange: function (e) { change(p.id, { name: e.target.value.trim() }, e.target, p.name); } });
+      var code = reviewerOf[p.id] ? h("span", { class: "sub" }, p.code || "") :
+        h("input", { type: "text", class: "input code-input", value: p.code || "", "data-field": "code", "aria-label": "Code of " + p.name,
+          onchange: function (e) { change(p.id, { code: e.target.value.trim() }, e.target, p.code || ""); } });
+      var role = reviewerOf[p.id] ? (reviewerOf[p.id] === "A" ? "Review agent" : "Client") : (p.kind === "originator" ? "Vendor" : p.kind);
+      return h("tr", { "data-party": p.id }, h("td", null, role), h("td", null, name), h("td", null, code));
+    });
+    return section("Companies", "admin-parties", [
+      h("p", { class: "sub" }, "The vendors' names and the codes used in document numbers, and the reviewers' names. A change is saved when you leave the box."),
+      h("table", { class: "reg admin-parties" }, h("thead", null, h("tr", null, h("th", null, "Role"), h("th", null, "Name"), h("th", null, "Code"))), h("tbody", null, rows)),
+      msg]);
+  }
+
   function progressSection(db) {
     var msg = note(), inputs = {}, notes = {};
     var rows = progressRows(db).map(function (r) {
@@ -421,7 +445,7 @@
     ui.clear(container);
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Admin" },
       h("strong", null, "Admin"), h("span", { class: "sub" }, "Project, accounts, the progress map, snapshots and the activity log.")));
-    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), usersSection(), progressSection(db), snapshotsSection(), activityPanel());
+    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), partiesSection(db), usersSection(), progressSection(db), snapshotsSection(), activityPanel());
     container.appendChild(scroll);
     scroll.scrollTop = keep;
     drawUsers();

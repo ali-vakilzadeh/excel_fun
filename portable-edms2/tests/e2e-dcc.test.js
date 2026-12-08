@@ -233,6 +233,14 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
       " await t.set(" + JSON.stringify('input[aria-label="User name"]') + ", 'acme5', m); await t.click('Save', m);");
     await a.waitFor("document.querySelector('tr[data-user=acme5]') && !document.querySelector('.overlay .modal')", 10000);
     await s.login("acme5", "0000");
+    // Companies (spec section 7, setup): the sys admin names a vendor company and its code, and the reviewers.
+    await a.waitFor("document.querySelector('[data-section=admin-parties] tr[data-party=p_V5]')", 10000);
+    await a.run("await t.set('tr[data-party=p_V5] input[data-field=code]', 'ACME'); await t.sleep(300);" +
+      " await t.set('tr[data-party=p_V5] input[data-field=name]', 'Acme Pumps'); await t.sleep(300);" +
+      " await t.set('tr[data-party=p_A] input[data-field=name]', 'Delta Engineering');");
+    await until("the companies renamed", () => settings(s), (x) => x.parties.some((p) => p.id === "p_V5" && p.name === "Acme Pumps" && p.code === "ACME") &&
+      x.reviewers.A.name === "Delta Engineering");
+    assert.equal(await a.eval("document.querySelectorAll('[data-section=admin-parties] tr[data-party=p_CTRL]').length"), 0, "the controller party is not listed");
     // Restore the start snapshot (empty project, IFR 30): the warning, then the data goes back; users stay.
     await a.waitFor("document.querySelectorAll('#admin-snapshots-list tbody tr').length === 1", 10000);
     await a.run("await t.click('Restore', t.el('#admin-snapshots-list'));");
