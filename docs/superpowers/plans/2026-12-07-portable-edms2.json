@@ -1628,7 +1628,13 @@
      "T7.2 Ruling: a user linked to a company that the restored settings no longer hold keeps that partyId; a vendor then sees no documents until the sys admin links them again (scope only filters on it) - cost if wrong: a vendor added after the snapshot sees an empty register",
      "T7.2 Ruling: two before-restore snapshots in the same second get a '-2' suffix; prune orders by the date in the name (not the file time), keeping the newest 7 daily and 3 before-restore files - cost if wrong: none",
      "T7.2 note: tests/server-files.test.js RF4 now expects snapshots/ beside dcc-files/ and pb_data/ in the data root (the daily job writes it on start). Browser path added to tests/e2e-dcc.test.js: the sys admin restores the start snapshot through the confirm dialog (the spec's warning text), the documents go and IFR goes back to 30%, acme5 still logs in",
-     "T7.2 done 345/345 (server-snapshots 5, admin 6)"
+     "T7.2 done 345/345 (server-snapshots 5, admin 6)",
+     "T7.3 Ruling: the activity viewer is one panel in admin.js (ui.admin.activityPanel) used by the Admin tab and as the last section of the DCC dashboard (after progress) - one copy of the filters, table and export - cost if wrong: the dashboard needs admin.js loaded (it checks at render time and leaves the section out otherwise).",
+     "T7.3 Ruling: the user filter matches part of the user name in any case (PocketBase ~ with a bound param; the count uses $dbx.like); from and to are whole local days, inclusive - cost if wrong: an exact-name search would need a different operator.",
+     "T7.3 Ruling: Export CSV writes every row that matches the filters, read 500 at a time (not only the page on screen) - cost if wrong: a very long log takes many requests to export.",
+     "T7.3 Ruling: the reply also carries perPage, and a bad date gives 400 BAD_REQUEST; the pager buttons say Newer and Older (newest first) - cost if wrong: none beyond wording.",
+     "T7.3 Note: the panel reloads its rows each time its tab or the dashboard redraws; filters only apply on Show (or Enter in User), and the applied filters and page are kept across redraws.",
+     "T7.3 done 351/351 (server-activity 5, admin 7, e2e-dcc activity checks)"
    ],
    "goal": "The sys admin manages accounts, the project name and the progress map, restores a daily snapshot, and reads the activity log.",
    "tasks": [
@@ -1746,7 +1752,7 @@
     {
      "id": "T7.3",
      "title": "Activity log viewer and export",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "tests/server-activity.test.js"
@@ -1848,7 +1854,9 @@
     "Sys admin (WP7): at least one active sys admin must remain, and a sys admin cannot disable their own account or remove their own sys admin role; disabling an account stops its open sessions too.",
      "Snapshots (WP7): the server saves the project data to snapshots/edms-YYYYMMDD.json every day at 23:00 (host time) and when it starts if today has none; the newest 7 are kept. Users, PINs, the activity log and uploaded files are not in a snapshot.",
      "Snapshots (WP7): Admin > Snapshots > Restore puts the project data back as it was in that snapshot, after a warning that everything entered since will be lost. Users, PINs and the activity log are kept, and TR and sheet numbers already handed out are never given again.",
-     "Snapshots (WP7): before each restore the server saves the current data as a 'Before a restore' snapshot (the newest 3 kept), so a restore can be undone by restoring that one. Files uploaded after the snapshot stay in dcc-files but are no longer linked; a vendor account added after the snapshot with a new company must be linked again."
+     "Snapshots (WP7): before each restore the server saves the current data as a 'Before a restore' snapshot (the newest 3 kept), so a restore can be undone by restoring that one. Files uploaded after the snapshot stay in dcc-files but are no longer linked; a vendor account added after the snapshot with a new company must be linked again.",
+     "Activity log (WP7): the sys admin (Admin tab) and the document controller (bottom of My dashboard) read the activity log, newest first, 50 rows a page. Filter by dates (whole days), part of a user name, or an action, then press Show.",
+     "Activity log (WP7): Export CSV saves every row that matches the filters (not only the page shown) as activity-YYYY-MM-DD.csv, ready for Excel; a cell that starts with = + - or @ gets a leading apostrophe."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [

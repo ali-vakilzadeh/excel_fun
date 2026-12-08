@@ -61,4 +61,32 @@ function recentStatus(app, limit) {
   return rows;
 }
 
-module.exports = { log: log, logMany: logMany, recentStatus: recentStatus, now: now, today: today };
+const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const ROW_KEYS = ["id", "at", "username", "role", "action", "coll", "key", "docNo", "summary", "details"];
+
+// The log for the viewer: q {from?, to? (YYYY-MM-DD, inclusive), username? (part of it, any
+// case), action?, page? (1..), perPage? (1..500, default 50)} -> {items, page, perPage, totalItems},
+// newest first. Values go in as bound parameters only.
+function search(app, q) {
+  const fail = require(__hooks + "/lib/auth.js").fail;
+  const str = (k) => String(q[k] == null ? "" : q[k]).trim();
+  const from = str("from"), to = str("to"), username = str("username"), action = str("action");
+  if ((from && !DATE_RE.test(from)) || (to && !DATE_RE.test(to))) throw fail(400, "BAD_REQUEST", "Dates must be YYYY-MM-DD");
+  const page = Math.max(1, Math.floor(Number(str("page"))) || 1);
+  const per = Math.floor(Number(str("perPage")));
+  const perPage = per >= 1 ? Math.min(per, 500) : 50;
+  const where = [], exprs = [], params = {};
+  if (from) { where.push("at >= {:from}"); params.from = from + "T00:00:00"; exprs.push($dbx.exp("at >= {:from}", { from: params.from })); }
+  if (to) { where.push("at <= {:to}"); params.to = to + "T23:59:59"; exprs.push($dbx.exp("at <= {:to}", { to: params.to })); }
+  if (username) { where.push("username ~ {:username}"); params.username = username; exprs.push($dbx.like("username", username)); }
+  if (action) { where.push("action = {:action}"); params.action = action; exprs.push($dbx.hashExp({ action: action })); }
+  const recs = app.findRecordsByFilter("activity", where.join(" && "), "-at,-@rowid", perPage, (page - 1) * perPage, params);
+  const items = recs.map((r) => {
+    const o = {};
+    ROW_KEYS.forEach((k) => { o[k] = k === "details" ? JSON.parse(JSON.stringify(r.get("details") || null)) : r.getString(k); });
+    return o;
+  });
+  return { items: items, page: page, perPage: perPage, totalItems: app.countRecords("activity", ...exprs) };
+}
+
+module.exports = { log: log, logMany: logMany, recentStatus: recentStatus, search: search, now: now, today: today };

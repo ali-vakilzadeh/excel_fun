@@ -92,8 +92,17 @@
     return table(out);
   }
 
+  // Rows of GET /api/edms/activity as CSV (spec 12): when, user, role, action, doc, summary.
+  function activityCsv(rows) {
+    var out = [["When", "User", "Role", "Action", "Doc No", "Summary"]];
+    (rows || []).forEach(function (r) {
+      out.push([String(r.at || "").replace("T", " "), r.username, r.role, r.action, r.docNo, r.summary]);
+    });
+    return table(out);
+  }
+
   EDMS.exporter = {
     registerCsv: registerCsv, registerFilename: registerFilename,
-    transmittalsCsv: transmittalsCsv, sheetsCsv: sheetsCsv, safeCell: safe
+    transmittalsCsv: transmittalsCsv, sheetsCsv: sheetsCsv, activityCsv: activityCsv, safeCell: safe
   };
 })(typeof window !== "undefined" ? window : globalThis);

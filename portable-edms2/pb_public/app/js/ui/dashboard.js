@@ -486,6 +486,7 @@
       scroll.appendChild(drawSection(sec, user));
     });
     drawPanels(scroll, container, s, asOf, all);
+    if (user.role === "dcc" && ui.admin && ui.admin.activityPanel) scroll.appendChild(ui.admin.activityPanel());
   }
 
   // ---- progress panels ----------------------------------------------------------------------

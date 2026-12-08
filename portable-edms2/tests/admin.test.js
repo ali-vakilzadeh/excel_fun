@@ -72,3 +72,12 @@ test("admin.restoreWarning names the snapshot's date and what is kept; snapshotL
   assert.equal(A.snapshotLabel({ kind: "daily" }), "Daily");
   assert.equal(A.snapshotLabel({ kind: "before-restore" }), "Before a restore");
 });
+
+test("admin.activityQuery: trimmed filters in a fixed order, blanks left out, values encoded, then page and perPage", () => {
+  const { A } = world();
+  assert.equal(A.activityQuery({ username: " dcc ", action: "", from: "2026-12-01", to: "" }, 2, 50),
+    "from=2026-12-01&username=dcc&page=2&perPage=50");
+  assert.equal(A.activityQuery({ username: "a&b c", action: "login_failed", from: "", to: "2026-12-08" }, 1, 500),
+    "to=2026-12-08&username=a%26b%20c&action=login_failed&page=1&perPage=500");
+  assert.equal(A.activityQuery({}, 1, 50), "page=1&perPage=50");
+});

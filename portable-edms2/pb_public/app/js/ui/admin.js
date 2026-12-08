@@ -315,6 +315,104 @@
       h("div", { id: "admin-snapshots-list" })));
   }
 
+  // ---- activity log (the Admin tab, and the DCC's dashboard) ----------------------------------
+  var ACTIONS = ["login", "login_failed", "logout", "pin", "user", "op", "create", "update", "delete", "status", "snapshot", "restore"];
+  var PER_PAGE = 50;
+  var act = { filters: {}, page: 1, data: null, error: null, seq: 0 };
+
+  // The query string of GET /api/edms/activity: from, to, username, action (when set), page, perPage.
+  function activityQuery(filters, page, perPage) {
+    var parts = [];
+    ["from", "to", "username", "action"].forEach(function (k) {
+      var v = String((filters && filters[k]) || "").trim();
+      if (v) parts.push(k + "=" + encodeURIComponent(v));
+    });
+    parts.push("page=" + page, "perPage=" + perPage);
+    return parts.join("&");
+  }
+
+  function getActivity(page, perPage) {
+    return http().admin("GET", "/api/edms/activity?" + activityQuery(act.filters, page, perPage));
+  }
+
+  function loadActivity() {
+    var seq = ++act.seq;
+    return getActivity(act.page, PER_PAGE).then(function (r) {
+      if (seq !== act.seq) return;
+      act.data = r;
+      act.error = null;
+      drawActivity();
+    }, function (e) {
+      if (seq !== act.seq) return;
+      act.error = msgOf(e);
+      drawActivity();
+    });
+  }
+
+  // Every matching row, 500 at a time, as a CSV download.
+  function exportActivity() {
+    var rows = [];
+    function next(page) {
+      return getActivity(page, 500).then(function (r) {
+        rows = rows.concat(r.items || []);
+        if (rows.length < r.totalItems && (r.items || []).length) return next(page + 1);
+      });
+    }
+    return next(1).then(function () {
+      ui.download("activity-" + EDMS.util.today() + ".csv", EDMS.exporter.activityCsv(rows), "text/csv;charset=utf-8");
+    }, function (e) { ui.toast(msgOf(e), "error"); });
+  }
+
+  function activityTable(r) {
+    var items = r.items || [];
+    if (!items.length) return h("p", { class: "sub" }, "No activity matches these filters.");
+    var first = (r.page - 1) * PER_PAGE + 1, last = first + items.length - 1;
+    function go(page) { act.page = page; loadActivity(); }
+    return h("div", null,
+      h("table", { class: "reg activity-log" },
+        h("thead", null, h("tr", null, ["When", "User", "Role", "Action", "Doc No", "Summary"].map(function (t) { return h("th", null, t); }))),
+        h("tbody", null, items.map(function (x) {
+          return h("tr", null, h("td", null, String(x.at || "").replace("T", " ")), h("td", null, x.username),
+            h("td", null, roleLabel(x.role)), h("td", null, x.action), h("td", null, x.docNo), h("td", null, x.summary));
+        }))),
+      h("div", { class: "activity-pager" },
+        h("span", { class: "sub" }, "Rows " + first + " to " + last + " of " + r.totalItems),
+        h("button", { type: "button", class: "btn btn-small", disabled: r.page <= 1, onclick: function () { go(r.page - 1); } }, "Newer"),
+        h("button", { type: "button", class: "btn btn-small", disabled: last >= r.totalItems, onclick: function () { go(r.page + 1); } }, "Older")));
+  }
+
+  function drawActivity() {
+    var box = g.document.getElementById("activity-list");
+    if (!box) return;
+    ui.clear(box);
+    if (act.error) box.appendChild(h("p", { class: "inline-error", role: "alert" }, act.error));
+    else box.appendChild(act.data ? activityTable(act.data) : h("p", { class: "sub" }, "Loading..."));
+  }
+
+  // The section: filters, the paged list and Export CSV. It loads its rows itself.
+  function activityPanel() {
+    var f = act.filters;
+    var from = h("input", { type: "date", class: "input", "aria-label": "From", value: f.from || "" });
+    var to = h("input", { type: "date", class: "input", "aria-label": "To", value: f.to || "" });
+    var user = h("input", { type: "text", class: "input", "aria-label": "User", placeholder: "User", value: f.username || "" });
+    var action = h("select", { class: "input", "aria-label": "Action" },
+      [h("option", { value: "" }, "All actions")].concat(ACTIONS.map(function (a) { return h("option", { value: a }, a); })));
+    action.value = f.action || "";
+    function apply() {
+      act.filters = { from: from.value, to: to.value, username: user.value, action: action.value };
+      act.page = 1;
+      loadActivity();
+    }
+    var el = section("Activity", "activity", h("div", null,
+      h("div", { class: "row activity-filters" }, field("From", from), field("To", to), field("User", user), field("Action", action),
+        h("button", { type: "button", class: "btn btn-primary", onclick: apply }, "Show"),
+        h("button", { type: "button", class: "btn", "data-action": "activity-export", onclick: exportActivity }, "Export CSV")),
+      h("div", { id: "activity-list" })));
+    user.onkeydown = function (ev) { if (ev.key === "Enter") apply(); };
+    g.setTimeout(function () { drawActivity(); loadActivity(); }, 0);
+    return el;
+  }
+
   function render(container) {
     containerEl = container;
     var db = st().db;
@@ -322,8 +420,8 @@
     var keep = old ? old.scrollTop : 0;
     ui.clear(container);
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Admin" },
-      h("strong", null, "Admin"), h("span", { class: "sub" }, "Project, accounts, the progress map and snapshots.")));
-    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), usersSection(), progressSection(db), snapshotsSection());
+      h("strong", null, "Admin"), h("span", { class: "sub" }, "Project, accounts, the progress map, snapshots and the activity log.")));
+    var scroll = h("div", { class: "view-scroll settings admin" }, projectSection(db), usersSection(), progressSection(db), snapshotsSection(), activityPanel());
     container.appendChild(scroll);
     scroll.scrollTop = keep;
     drawUsers();
@@ -343,6 +441,7 @@
 
   ui.admin = { checkUsername: checkUsername, checkPin: checkPin, progressRows: progressRows, parseProgress: parseProgress,
     partyChoices: partyChoices, restoreWarning: restoreWarning, snapshotLabel: snapshotLabel,
+    activityQuery: activityQuery, activityPanel: activityPanel,
     render: render, refresh: refresh, loadUsers: loadUsers, loadSnapshots: loadSnapshots };
   if (ui.registerTab) ui.registerTab({ id: "admin", label: "Admin", render: render, refresh: refresh, roles: ["sysadmin"], home: isAdmin });
 })(typeof window !== "undefined" ? window : globalThis);

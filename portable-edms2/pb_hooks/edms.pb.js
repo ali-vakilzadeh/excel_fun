@@ -214,3 +214,15 @@ routerAdd("POST", "/api/edms/restore", (e) => {
     return auth.send(e, err);
   }
 });
+
+// The activity log (sys admin and DCC): ?from&to&username&action&page&perPage (perPage <= 500).
+routerAdd("GET", "/api/edms/activity", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    auth.requireRole(e, ["sysadmin", "dcc"]);
+    const q = JSON.parse(JSON.stringify(e.requestInfo().query || {}));
+    return e.json(200, require(`${__hooks}/lib/activity.js`).search(e.app, q));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});

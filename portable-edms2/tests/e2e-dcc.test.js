@@ -196,8 +196,11 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     // The DCC's dashboard keeps its own sections and adds summary and progress below them.
     await tab(p, "dashboard");
     const dccSecs = await p.eval("Array.from(document.querySelectorAll('#view [data-section]')).map((x) => x.getAttribute('data-section'))");
-    assert.deepStrictEqual(dccSecs.slice(-2), ["summary", "progress"], "dcc sections: " + dccSecs);
+    assert.deepStrictEqual(dccSecs.slice(-3), ["summary", "progress", "activity"], "dcc sections: " + dccSecs);
     assert.ok(!dccSecs.includes("statusChanges") && !dccSecs.includes("monthly"));
+    // The DCC reads the activity log on the dashboard, newest first.
+    await p.waitFor("document.querySelectorAll('[data-section=activity] tbody tr').length > 0", 10000);
+    assert.ok(await p.eval("!!document.querySelector('[data-section=activity] [data-action=activity-export]')"), "the export button");
     await openDoc(v, "E2E-002");
     assert.equal(await v.eval("document.querySelectorAll('#panel input, #panel select, #panel textarea').length"), 0);
     assert.match(await v.eval("document.getElementById('panel').textContent"), /Foundation plan, revised/);
@@ -238,6 +241,11 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     await until("documents gone after the restore", async () => a.eval("EDMS.app.state.db.documents.length"), (x) => x === 0);
     await a.waitFor("document.querySelector('[data-code=IFR]') && document.querySelector('[data-code=IFR]').value === '30'", 10000);
     await a.waitFor("document.querySelectorAll('#admin-snapshots-list tbody tr').length === 2", 10000);
+    // The activity log, filtered to restores: the one just made.
+    await a.waitFor("document.querySelectorAll('[data-section=activity] tbody tr').length > 0", 10000);
+    await a.run("await t.set('[data-section=activity] select', 'restore'); await t.click('Show', t.el('[data-section=activity]'));");
+    await a.waitFor("document.querySelectorAll('[data-section=activity] tbody tr').length === 1", 10000);
+    assert.match(await a.eval("document.querySelector('[data-section=activity] tbody tr').textContent"), /admin1.*restore/);
     await s.login("acme5", "0000");
     assert.deepStrictEqual(a.consoleErrors(), []);
   } finally {
