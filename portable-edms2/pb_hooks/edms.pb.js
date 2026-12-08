@@ -85,6 +85,39 @@ routerAdd("POST", "/api/edms/logout", (e) => {
 routerAdd("POST", "/api/edms/op", (e) => require(`${__hooks}/lib/ops-route.js`).handle(e),
   $apis.bodyLimit(2048 * 1024 * 1024));
 
+// User administration (the sys admin's): list, add, change. No route returns or logs a PIN.
+routerAdd("GET", "/api/edms/users", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    auth.requireRole(e, ["sysadmin"]);
+    return e.json(200, auth.listUsers(e.app));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+routerAdd("POST", "/api/edms/users", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const admin = auth.requireRole(e, ["sysadmin"]);
+    const body = JSON.parse(JSON.stringify(e.requestInfo().body || {}));
+    return e.json(200, auth.createUser(e.app, admin, body && typeof body === "object" ? body : {}));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
+routerAdd("PATCH", "/api/edms/users/{id}", (e) => {
+  const auth = require(`${__hooks}/lib/auth.js`);
+  try {
+    const admin = auth.requireRole(e, ["sysadmin"]);
+    const body = JSON.parse(JSON.stringify(e.requestInfo().body || {}));
+    return e.json(200, auth.patchUser(e.app, admin, e.request.pathValue("id"), body && typeof body === "object" ? body : {}));
+  } catch (err) {
+    return auth.send(e, err);
+  }
+});
+
 // A short-lived token for opening files in the browser (a link cannot carry the auth header).
 routerAdd("POST", "/api/edms/file-token", (e) => {
   const auth = require(`${__hooks}/lib/auth.js`);

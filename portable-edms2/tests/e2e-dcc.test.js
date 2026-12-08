@@ -204,6 +204,33 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     await tab(v, "transmittals");
     assert.equal(await v.eval("document.querySelectorAll('[data-form]').length"), 0, "no transmittal forms for the viewer");
     assert.deepStrictEqual(v.consoleErrors(), []);
+
+    // ---- sys admin: lands on Admin; users, progress map ---------------------------------------
+    const a = await openPage(s.url + "/");
+    pages.push(a);
+    await firstLogin(a, "admin1", "5931");
+    assert.equal(await a.eval("document.getElementById('tab-admin').getAttribute('aria-selected')"), "true", "the sys admin lands on Admin");
+    const adminTabs = await a.eval(tabs);
+    assert.ok(!adminTabs.includes("settings") && !adminTabs.includes("import"), "admin tabs: " + adminTabs);
+    await a.waitFor("document.querySelectorAll('#admin-users-list tbody tr').length === 12", 10000);
+    // The progress map refuses 101 with a message and saves nothing.
+    await a.run("await t.set('[data-code=IFR]', '101'); await t.click('Save', t.el('[data-section=admin-progress]'));");
+    assert.match(await a.eval("document.querySelector('[data-section=admin-progress]').textContent"), /0 to 100/);
+    assert.equal((await settings(s)).progress.IFR, 30);
+    await a.run("await t.set('[data-code=IFR]', '35'); await t.click('Save', t.el('[data-section=admin-progress]'));");
+    await until("IFR at 35%", async () => (await settings(s)).progress.IFR, (x) => x === 35);
+    await a.reload();
+    await a.waitFor(idle);
+    await a.waitFor("document.querySelector('[data-code=IFR]')");
+    assert.equal(await a.eval("document.querySelector('[data-code=IFR]').value"), "35");
+    assert.equal(await a.eval("EDMS.progress.percent(EDMS.app.state.db, 'IFR')"), 35);
+    // Rename vendor5 through the dialog; the list shows the new name.
+    await a.waitFor("document.querySelector('tr[data-user=vendor5]')", 10000);
+    await a.run("await t.click('Rename', t.el('tr[data-user=vendor5]')); const m = t.modal();" +
+      " await t.set(" + JSON.stringify('input[aria-label="User name"]') + ", 'acme5', m); await t.click('Save', m);");
+    await a.waitFor("document.querySelector('tr[data-user=acme5]') && !document.querySelector('.overlay .modal')", 10000);
+    await s.login("acme5", "0000");
+    assert.deepStrictEqual(a.consoleErrors(), []);
   } finally {
     for (const pg of pages) await pg.close();
     await s.stop();

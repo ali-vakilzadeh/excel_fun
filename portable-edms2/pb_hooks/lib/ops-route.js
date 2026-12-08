@@ -29,6 +29,28 @@ function argsForLog(args) {
 // The error is kept in a local: properties may not survive the trip through Go.
 // up (optional): the upload session of lib/files.js; its temp files get their final paths in
 // the records before persist and are moved last, inside the transaction.
+// The op's work inside the transaction tx (its app): load, run, persist, log. Returns {result,
+// version}. Other routes call it to run an op on the user's behalf in their own transaction.
+function runInTx(tx, user, name, args, today, up) {
+  const L = libs();
+  const files = up ? require(__hooks + "/lib/files.js") : null;
+  if (up) files.undo(up);   // a retried callback starts again from the temp files
+  const db = L.store.loadDb(tx);
+  const before = JSON.stringify(db.settings);
+  let result = L.EDMS.ops.run(db, user, name, args, { today: today });
+  let logArgs = args;
+  if (up) {
+    files.place(up, L.EDMS, db);
+    result = files.remap(up, result);
+    logArgs = files.remap(up, args);
+  }
+  const saved = L.store.persist(tx, db, before, user, { today: today });
+  L.activity.log(tx, { username: user.username, role: user.role, action: "op",
+    summary: user.username + " ran " + name, details: { name: name, args: argsForLog(logArgs) } });
+  if (up) files.move(up);
+  return { result: result === undefined ? null : result, version: saved.version };
+}
+
 function runOp(app, user, name, args, up) {
   const L = libs();
   const files = up ? require(__hooks + "/lib/files.js") : null;
@@ -37,21 +59,7 @@ function runOp(app, user, name, args, up) {
   try {
     app.runInTransaction((tx) => {
       try {
-        if (up) files.undo(up);   // a retried callback starts again from the temp files
-        const db = L.store.loadDb(tx);
-        const before = JSON.stringify(db.settings);
-        let result = L.EDMS.ops.run(db, user, name, args, { today: today });
-        let logArgs = args;
-        if (up) {
-          files.place(up, L.EDMS, db);
-          result = files.remap(up, result);
-          logArgs = files.remap(up, args);
-        }
-        const saved = L.store.persist(tx, db, before, user, { today: today });
-        L.activity.log(tx, { username: user.username, role: user.role, action: "op",
-          summary: user.username + " ran " + name, details: { name: name, args: argsForLog(logArgs) } });
-        if (up) files.move(up);
-        out = { result: result === undefined ? null : result, version: saved.version };
+        out = runInTx(tx, user, name, args, today, up);
       } catch (err) {
         failure = err;
         throw err;
@@ -105,4 +113,4 @@ function handle(e) {
   }
 }
 
-module.exports = { handle: handle, runOp: runOp, sendError: sendError };
+module.exports = { handle: handle, runOp: runOp, runInTx: runInTx, sendError: sendError };

@@ -1604,18 +1604,30 @@
   {
    "id": "WP7",
    "title": "Sys admin: users, project, progress map, snapshots and restore, activity log",
-   "status": "pending",
+   "status": "in-progress",
    "sessionBudget": "full session",
    "dependsOn": [
     "WP6"
    ],
-   "executionLog": [],
+   "executionLog": [
+    "Session note: the user asked (2026-12-08, mid-WP6) to go straight on to WP7 in the same session, overriding the one-WP-per-session rule; WP7 starts after WP6's commit 4d3ea0c",
+    "T7.1 Ruling: a new vendor's company is made by POST /api/edms/users with party {name, code}: the route runs settings.addParty on the sys admin's behalf through ops-route.runInTx inside the same transaction as the account, so a refused account leaves no orphan party (the brief's step 3 ruling) - cost if wrong: one extra 'op' activity row per new vendor company",
+    "T7.1 Ruling: user names are trimmed and lower-cased before the ^[a-z0-9._-]{2,30}$ check; uniqueness is checked with lower(username) excluding the record itself, so keeping one's own name passes - cost if wrong: a name typed with capitals is stored in lower case",
+    "T7.1 Ruling: new accounts get a random internal e-mail (u<14 random>@edms.local) and renames leave the e-mail alone, so a freed name (vendor3 after the rename to acme) can be given to a new account without an e-mail clash - cost if wrong: none visible (e-mail is not used to log in)",
+    "T7.1 Ruling: the sys admin may set any 4 digits as a PIN, 0000 included, because mustChangePin forces the user to choose their own at the next login; setting a PIN ends that user's open sessions (PocketBase rotates the token key) - cost if wrong: a user is logged out mid-task by a reset",
+    "T7.1 Ruling: parties follow the role on the server whatever partyId is sent: vendor must name a party of kind originator (reviewer and controller parties are other kinds), agent and client get reviewers A and B's parties, dcc the controller party, sys admin and viewer none; a role change re-applies the rule - cost if wrong: an agent account cannot be linked to another party",
+    "T7.1 Ruling: two refusal codes, LAST_ADMIN (checked first: no other active sys admin would remain) and SELF (an admin disabling or demoting themself); the Admin tab hides Disable on one's own row - cost if wrong: none",
+    "T7.1 Ruling: a PATCH that changes nothing writes no activity row; 'user' rows name the changed fields and never hold a PIN value - cost if wrong: a no-op save is not visible in the log",
+    "T7.1 Ruling: the sys admin lands on the new Admin tab (tab home), closing WP6's 'sysadmin gets no dashboard (left for WP7)'; spec 9's sys admin dashboard sections live on that tab (Project, Users, Progress map now; Snapshots and Activity log in T7.2/T7.3). 'My dashboard' stays in the tab bar for the sys admin - cost if wrong: one tab click",
+    "T7.1 note: the Admin tab's account actions use http.admin on /api/edms/users (accounts are not in the db) and refetch the list after each change; the project name and the progress map are app.op ops, so they reach every open screen through the version poll. Browser path added to tests/e2e-dcc.test.js (lands on Admin, 12 users, 101 refused, IFR 35 saved and seen after reload, rename vendor5 to acme5 through the dialog)",
+    "T7.1 done 339/339 (server-users 10, admin 5)"
+   ],
    "goal": "The sys admin manages accounts, the project name and the progress map, restores a daily snapshot, and reads the activity log.",
    "tasks": [
     {
      "id": "T7.1",
      "title": "User admin routes and the Admin tab (project, users, progress map)",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/ui/admin.js",
@@ -1820,7 +1832,12 @@
        "DCC dashboard (WP6): four lists (from vendors with a Forward dialog, from the review agent, from the client, addition requests with Approve/Reject); Upload MDL appears until the MDL is imported; Add document opens a new document.",
        "As-Built (WP6): in edit mode the DCC marks a closed AFC, AFD or AFP document 'As-Built - Final Book' with a date, or clears it.",
        "Summary and progress (WP6): every dashboard ends with a summary (documents by state, ball in court, target final status) and MDL progress (earned of planned man-hours, by originator, and by a field you choose); each user sees only the documents they can read. Documents without man-hours are counted and named in a line.",
-       "Viewer (WP6): the viewer lands on a dashboard of the last 50 status changes, the summary, progress and a monthly progress line (with a 'Show as table' view); on very large registers the line is replaced by 'Monthly line hidden: too many documents' for the rest of the session."
+       "Viewer (WP6): the viewer lands on a dashboard of the last 50 status changes, the summary, progress and a monthly progress line (with a 'Show as table' view); on very large registers the line is replaced by 'Monthly line hidden: too many documents' for the rest of the session.",
+    "Sys admin (WP7): the sys admin lands on the Admin tab: Project name, Users (Rename, Reset PIN, Disable/Enable, Add user) and the Progress map (a % per stage, whole numbers 0 to 100; Save stores them all at once).",
+    "Sys admin (WP7): user names are 2 to 30 characters of a-z, 0-9, dot, underscore or hyphen, stored in lower case; a renamed user logs in with the new name at once and the old name stops working (and may be given to someone else).",
+    "Sys admin (WP7): a PIN set by the sys admin (any 4 digits, 0000 allowed) must be changed by the user at the next login, and it logs that user out everywhere.",
+    "Sys admin (WP7): adding a vendor can create its company in the same step ('New company...' with a name and code); agent, client and DCC accounts are linked to their reviewer or controller party automatically.",
+    "Sys admin (WP7): at least one active sys admin must remain, and a sys admin cannot disable their own account or remove their own sys admin role; disabling an account stops its open sessions too."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [
