@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { load, plain } = require("./helpers/load");
 
-const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/query.js", "io/csv.js", "io/export.js"];
+const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/query.js", "core/progress.js", "io/csv.js", "io/export.js"];
 
 function world() {
   const E = load(FILES);

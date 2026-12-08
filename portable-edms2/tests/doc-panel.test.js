@@ -108,3 +108,26 @@ test("docPanel.friendlyError: no internal ids in messages shown to people", () =
   let e2; try { E.model.remove(db, "documents", doc.id); } catch (e) { e2 = e; }
   assert.equal(P.friendlyError(e2), "This document has history (revisions or sheets), so it cannot be deleted.");
 });
+
+test("docPanel.asBuiltAction: 'mark' for a closed AFC, AFD or AFP document, 'clear' once marked, else none", () => {
+  const { E, db, doc, P } = world();
+  const M = E.model, A = E.actions;
+  const vendor = doc.originatorId;
+  const mk = (docNo, targetFinal) => {
+    const d = M.add(db, "documents", { docNo, title: docNo, originatorId: vendor, targetFinal });
+    const rev = A.receiveFromOriginator(db, { date: "2026-02-02", fromId: vendor, items: [{ docId: d.id, rev: "0", purpose: "IFR" }] }).revisions[0];
+    A.sendToReviewers(db, { date: "2026-02-03", reviewers: ["A", "B"], items: [{ docId: d.id, revId: rev.id }] });
+    ["A", "B"].forEach((k) => A.receiveFromReviewer(db, { date: "2026-02-10", reviewer: k, items: [{ docId: d.id, revId: rev.id, result: "AP" }] }));
+    return d;
+  };
+  const afc = mk("D-AFC", "AFC"), afp = mk("D-AFP", "AFP"), info = mk("D-INFO", "IFI");
+  M.update(db, "documents", doc.id, { targetFinal: "AFD" });
+  const at = "2026-03-01";
+  assert.equal(P.asBuiltAction(db, afc, at), "mark");
+  assert.equal(P.asBuiltAction(db, afp, at), "mark");
+  assert.equal(E.status.of(db, info.id, at).closed, true);
+  assert.equal(P.asBuiltAction(db, info, at), null, "closed, but not an AFC, AFD or AFP document");
+  assert.equal(P.asBuiltAction(db, M.get(db, "documents", doc.id), at), null, "AFD but still under review");
+  const marked = M.update(db, "documents", afc.id, { asBuiltDate: "2026-02-20" });
+  assert.equal(P.asBuiltAction(db, marked, at), "clear");
+});

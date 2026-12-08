@@ -8,6 +8,7 @@ const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/journal
   "ui/dashboard.js", "ui/compose.js", "ui/additions.js"];
 
 const VENDOR1 = { id: "u6", username: "vendor1", role: "vendor", partyId: "p_V1" };
+const DCC = { id: "u2", username: "dcc1", role: "dcc", partyId: "p_CTRL" };
 
 function fixture() {
   const E = load(FILES);
@@ -124,6 +125,17 @@ test("additions: the op takes the built args (a vendor's request is created pend
   const args = E.ui.additions.buildArgs({ docNo: "V1-NEW", title: "New pump", targetFinal: "AFC", manHours: "8" }, "Missing from the MDL");
   const ar = E.ops.run(db, VENDOR1, "requestAddition", args, { today: "2026-02-10" });
   assert.deepStrictEqual(plain([ar.state, ar.partyId, ar.fields.docNo, ar.fields.manHours, ar.reason]), ["pending", "p_V1", "V1-NEW", 8, "Missing from the MDL"]);
+});
+
+test("additions: the DCC approves with the fields as edited, or rejects with a reason", () => {
+  const { E, db } = fixture();
+  const AD = E.ui.additions;
+  const ar = E.ops.run(db, VENDOR1, "requestAddition", AD.buildArgs({ docNo: "V1-NEW", title: "New pump", targetFinal: "AFC", manHours: "8" }, "Missing"), { today: "2026-02-10" });
+  assert.deepStrictEqual(plain(AD.approveArgs(ar, { docNo: " V1-NEW2 ", title: "Pump", targetFinal: "AFC", manHours: "6", custom: {} })),
+    { id: ar.id, approve: true, fields: { docNo: "V1-NEW2", title: "Pump", docClass: null, targetFinal: "AFC", manHours: 6, custom: {} } });
+  assert.deepStrictEqual(plain(AD.rejectArgs(ar, "  duplicate ")), { id: ar.id, approve: false, reason: "duplicate" });
+  const out = E.ops.run(db, DCC, "decideAddition", AD.approveArgs(ar, { docNo: "V1-NEW2", title: "Pump", targetFinal: "AFC", manHours: "6", custom: {} }), { today: "2026-02-11" });
+  assert.deepStrictEqual(plain([out.request.state, out.document.docNo, out.document.manHours, out.document.originatorId]), ["approved", "V1-NEW2", 6, "p_V1"]);
 });
 
 const AGENT = { id: "u3", username: "agent1", role: "agent", partyId: "p_A" };

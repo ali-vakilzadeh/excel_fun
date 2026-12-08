@@ -6,7 +6,7 @@ const assert = require("node:assert");
 const { load, plain } = require("./helpers/load");
 
 const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js",
-  "core/query.js", "ui/dom.js", "ui/transmittals.js"];
+  "core/query.js", "core/progress.js", "ui/dom.js", "ui/transmittals.js"];
 
 function world() {
   const E = load(FILES);

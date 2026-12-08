@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { load, plain } = require("./helpers/load");
 
-const FILES = ["core/ns.js", "core/model.js", "core/status.js", "core/query.js", "ui/dom.js", "ui/register.js"];
+const FILES = ["core/ns.js", "core/model.js", "core/status.js", "core/query.js", "core/progress.js", "ui/dom.js", "ui/register.js"];
 function fresh() {
   const E = load(FILES);
   const db = E.model.createEmptyDb("P");

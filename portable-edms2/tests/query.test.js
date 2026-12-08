@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { load, plain } = require("./helpers/load");
 
-const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/query.js"];
+const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/query.js", "core/progress.js", "io/csv.js", "io/export.js"];
 const AS_OF = "2026-11-10";
 
 function world() {
@@ -118,4 +118,47 @@ test("distinctValues", () => {
   const w = world();
   const rows = w.Q.rows(w.db, AS_OF);
   assert.deepStrictEqual(plain(w.Q.distinctValues(rows, "cf02")), ["U-2", "U-10"]);
+});
+
+// Progress columns (WP6): stage and percent as of the register's date, manHours as a number.
+test("progress columns: catalog, stage and percent per row, grouping by stage, export", () => {
+  const w = world();
+  w.M.update(w.db, "documents", w.d[2].id, { manHours: 40 });
+  // D-3 (target AFC) issued AFC but not closed: counts as IFA (spec 8 rule).
+  w.E.actions.addRevisionOnly(w.db, { docId: w.d[2].id, rev: "B", purpose: "AFC", date: "2026-11-05" });
+  const cat = w.Q.fieldCatalog(w.db);
+  for (const [k, t] of [["manHours", "number"], ["progressStage", "text"], ["progressPct", "number"]]) {
+    const f = cat.find((x) => x.key === k);
+    assert.ok(f, k);
+    assert.equal(f.type, t, k);
+  }
+  assert.equal(cat.find((x) => x.key === "progressStage").label, "Progress stage");
+  assert.equal(cat.find((x) => x.key === "progressPct").label, "Progress %");
+  const rows = w.Q.rows(w.db, AS_OF);
+  const v = (i) => [rows[i].v.progressStage, rows[i].v.progressPct];
+  assert.deepStrictEqual(v(2), ["IFA", 60]);
+  assert.equal(rows[2].v.manHours, 40);
+  assert.deepStrictEqual(v(0), ["IFR", 30]);
+  assert.deepStrictEqual(v(3), ["Not issued", 0]);
+  assert.deepStrictEqual(v(4), ["IFI", 100]);
+  // As of a date before D-3's AFC issue it was not issued yet.
+  assert.deepStrictEqual([w.Q.rows(w.db, "2026-11-03")[2].v.progressStage], ["Not issued"]);
+  const g = w.Q.group(rows, ["progressStage"]);
+  assert.deepStrictEqual(plain(g.map((n) => [n.label, n.count])), [["IFA", 1], ["IFI", 1], ["IFR", 2], ["Not issued", 1]]);
+  const n = w.Q.filter(rows, [{ key: "progressPct", op: "gte", value: 60 }]);
+  assert.deepStrictEqual(ids(n, w), [3, 5]);
+  const csv = w.E.exporter.registerCsv(w.db, { asOf: AS_OF, columns: ["docNo", "manHours", "progressStage", "progressPct"], groupKeys: [] });
+  assert.ok(/Doc No,Man-hours,Progress stage,Progress %/.test(csv), csv);
+  assert.ok(/D-3,40,IFA,60/.test(csv), csv);
+  assert.ok(/D-4,,Not issued,0/.test(csv), csv);
+});
+
+test("progress columns: an AB-FB document shows 'AB-FB' and its percent", () => {
+  const w = world();
+  const d = w.d[2];
+  w.E.actions.addRevisionOnly(w.db, { docId: d.id, rev: "B", purpose: "AFC", date: "2026-11-05" });
+  w.M.update(w.db, "documents", d.id, { asBuiltDate: "2026-11-06" });
+  // Not closed: the mark alone still counts (the op refuses unclosed documents, the stage does not check).
+  const r = w.Q.rows(w.db, AS_OF)[2].v;
+  assert.deepStrictEqual([r.progressStage, r.progressPct], ["AB-FB", 100]);
 });

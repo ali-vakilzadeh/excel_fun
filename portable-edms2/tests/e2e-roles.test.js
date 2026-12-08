@@ -59,10 +59,6 @@ async function tab(p, id) {
   await p.click("#tab-" + id);
   await p.waitFor(selected(id), 5000);
 }
-async function saveModal(p) {
-  await p.run("await t.click('Save transmittal', t.modal());");
-  await p.waitFor(noModal + " && EDMS.app.state.status.kind !== 'saving'");
-}
 // Ticks a document in one dashboard section.
 async function tick(p, section, docNo) {
   await p.run("t.el(\"[data-section=" + section + "] input[aria-label='Tick " + docNo + "']\").click(); await t.sleep();");
@@ -96,14 +92,16 @@ chromeTest("e2e: vendor, reviewers and DCC through the UI", { timeout: 300000, s
     assert.ok(revs[0].trInId, "the revision came in on a transmittal");
     await v1.waitFor(noModal + " && " + idle);
 
-    // ---- dcc1 forwards it to the review agent and the client -----------------------------------
+    // ---- dcc1 forwards it from its dashboard to the review agent and the client ----------------
     await dcc.reload();
     await dcc.waitFor(idle);
-    await tab(dcc, "transmittals");
-    await dcc.click("[data-form=toReviewers]");
-    await dcc.run("await t.click('Add all with controller', t.modal());");
-    assert.equal(await dcc.eval("window.__t.modal().querySelectorAll('table.items tbody tr').length"), 1);
-    await saveModal(dcc);
+    await dcc.waitFor(selected("dashboard"));
+    await dcc.waitFor("document.querySelectorAll('[data-section=vendors] tr[data-tr]').length === 1");
+    assert.match(await dcc.eval("document.querySelector('[data-section=vendors] tr[data-tr]').textContent"), /E2E-001/);
+    await dcc.click("[data-section=vendors] [data-action=forward]");
+    await dcc.waitFor("document.querySelectorAll('.overlay .modal input[data-reviewer]:checked').length === 2");
+    await dcc.run("await t.click('Forward', t.modal());");
+    await dcc.waitFor(noModal + " && EDMS.app.state.status.kind !== 'saving'");
     await until("transmittals to A and B", () => rows(s, "transmittals"),
       (t) => t.filter((x) => x.direction === "out").map((x) => x.toId).sort().join() === "p_A,p_B");
 
@@ -133,14 +131,16 @@ chromeTest("e2e: vendor, reviewers and DCC through the UI", { timeout: 300000, s
     await until("the agent's comment sheet", () => rows(s, "commentSheets"), (c) => c.length === 2 && c.some((x) => x.reviewer === "A" && x.result === "AP" && !x.file));
     await agent.waitFor(noModal + " && " + idle);
 
-    // ---- dcc1 forwards the comments with the v1 'Forward to originator' form -------------------
+    // ---- dcc1 forwards the comments from its dashboard: the client's, then the agent's -----------
     await dcc.reload();
     await dcc.waitFor(idle);
-    await tab(dcc, "transmittals");
-    await dcc.click("[data-form=toOriginator]");
-    await dcc.run("const m = t.modal(); await t.choose('[aria-label=\"Originator\"]', 'Vendor 1', m); await t.click('Add all to revise', m);");
-    assert.equal(await dcc.eval("window.__t.modal().querySelectorAll('table.items tbody tr').length"), 1, "E2E-001 is to revise");
-    await saveModal(dcc);
+    await dcc.waitFor(selected("dashboard"));
+    await dcc.waitFor("document.querySelectorAll('[data-section=clientCrs] tr[data-crs]').length === 1 && document.querySelectorAll('[data-section=agentCrs] tr[data-crs]').length === 1");
+    for (const sec of ["clientCrs", "agentCrs"]) {
+      await dcc.run("t.el('[data-section=" + sec + "] tr[data-crs] td.sel input').click(); await t.sleep();");
+      await dcc.click("[data-section=" + sec + "] [data-action=forward-crs]");
+      await dcc.waitFor("EDMS.app.state.status.kind !== 'saving' && !document.querySelector('[data-section=" + sec + "] tr[data-crs]')");
+    }
     await until("both sheets forwarded", () => rows(s, "commentSheets"), (c) => c.length === 2 && c.every((x) => !!x.forwardedTrId));
 
     // ---- vendor1 sees both as new and opens the client's sheet ---------------------------------
@@ -176,6 +176,16 @@ chromeTest("e2e: vendor, reviewers and DCC through the UI", { timeout: 300000, s
     await until("the addition request", () => rows(s, "additionRequests"), (a) => a.length === 1 && a[0].fields.docNo === "E2E-011");
     await v1.waitFor("document.querySelectorAll('[data-section=additions] tr[data-ar]').length === 1");
     assert.match(await v1.eval("document.querySelector('[data-section=additions] tr[data-ar]').textContent"), /pending/);
+
+    // ---- dcc1 approves it from its dashboard, editing the title ---------------------------------
+    await dcc.reload();
+    await dcc.waitFor(idle);
+    await dcc.waitFor("document.querySelectorAll('[data-section=requests] tr[data-ar]').length === 1");
+    await dcc.click("[data-section=requests] [data-action=approve]");
+    await dcc.run("const m = t.modal(); await t.set('[aria-label=Title]', 'Anchor bolt schedule', m); await t.click('Approve', m);");
+    const ar = (await until("the request approved", () => rows(s, "additionRequests"), (a) => a[0].state === "approved"))[0];
+    await until("E2E-011 in the register", () => rows(s, "documents"), (d) => d.some((x) => x.docNo === "E2E-011" && x.title === "Anchor bolt schedule" && x.originatorId === ar.partyId));
+    await dcc.waitFor("!document.querySelector('[data-section=requests] tr[data-ar]')");
 
     // ---- RF5: disabled while composing: the form stays open with its rows -----------------------
     await v1.waitFor(idle);

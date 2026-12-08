@@ -18,7 +18,9 @@
       { key: "originator", label: "Originator", type: "text", group: "doc" },
       { key: "docClass", label: "Class", type: "text", group: "doc" },
       { key: "targetFinal", label: "Final Status", type: "text", group: "doc" },
-      { key: "manHours", label: "Man-hours", type: "number", group: "doc" }
+      { key: "manHours", label: "Man-hours", type: "number", group: "doc" },
+      { key: "progressStage", label: "Progress stage", type: "text", group: "progress" },
+      { key: "progressPct", label: "Progress %", type: "number", group: "progress" }
     ];
     s.customFields.forEach(function (f) { cat.push({ key: f.id, label: f.label, type: f.type || "text", group: "custom" }); });
     cat.push(
@@ -50,8 +52,14 @@
 
   function nn(v) { return blank(v) ? null : v; }
 
+  // Stage codes people read: the two that are not list codes get words.
+  var STAGE_LABEL = { NOT_ISSUED: "Not issued", AB_FB: "AB-FB" };
+  function stageLabel(code) { return STAGE_LABEL[code] || code; }
+
   function rows(db, asOf) {
     var all = EDMS.status.all(db, asOf);
+    // progress.js loads after this file (browser and hooks): resolved here, once per call.
+    var stages = EDMS.progress.stagesAll(db, asOf, all);
     var partyNames = Object.create(null);
     db.settings.parties.forEach(function (p) { partyNames[p.id] = p.name; });
     var cfs = db.settings.customFields;
@@ -61,6 +69,8 @@
         docNo: nn(d.docNo), title: nn(d.title),
         originator: d.originatorId ? (partyNames[d.originatorId] || d.originatorId) : null,
         docClass: nn(d.docClass), targetFinal: nn(d.targetFinal), manHours: typeof d.manHours === "number" ? d.manHours : null,
+        progressStage: stageLabel(stages[d.id]),
+        progressPct: EDMS.progress.percent(db, stages[d.id]),
         "st.rev": st.latestRev ? st.latestRev.rev : null,
         "st.purpose": nn(st.latestPurpose),
         "st.state": st.stateLabel,
@@ -166,7 +176,7 @@
   }
 
   EDMS.query = {
-    MAX_GROUP: MAX_GROUP,
+    MAX_GROUP: MAX_GROUP, stageLabel: stageLabel,
     fieldCatalog: fieldCatalog, rows: rows, filter: filter, sort: sort, group: group, distinctValues: distinctValues
   };
 })(typeof window !== "undefined" ? window : globalThis);

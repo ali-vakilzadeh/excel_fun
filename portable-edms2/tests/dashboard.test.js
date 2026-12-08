@@ -5,7 +5,7 @@ const { load, plain } = require("./helpers/load");
 
 const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/roles.js",
   "core/scope.js", "ui/dom.js", "ui/shell.js", "ui/register.js", "ui/doc-panel.js", "ui/transmittals.js", "ui/sheets.js",
-  "ui/import-view.js", "ui/settings.js", "ui/dashboard.js", "ui/compose.js", "ui/additions.js"];
+  "ui/import-view.js", "ui/settings.js", "ui/dashboard.js", "ui/compose.js", "ui/additions.js", "core/ops.js"];
 
 const ASOF = "2026-02-10";
 const U = {
@@ -149,7 +149,7 @@ test("vendor submissions and addition requests: own only, newest first, with sta
   ]);
 });
 
-test("dashboard tab: 'My dashboard', first; vendors and reviewers land on it, the DCC and viewer stay on the register until WP6", () => {
+test("dashboard tab: 'My dashboard', first; vendors, reviewers and the DCC land on it", () => {
   const { E } = fixture();
   const sh = E.ui.shell;
   const as = (user) => { E.app = { state: { user, db: { settings: { mdlImportedAt: "2026-01-01" } } } }; };
@@ -162,10 +162,7 @@ test("dashboard tab: 'My dashboard', first; vendors and reviewers land on it, th
   as(U.client);
   assert.equal(sh.defaultTab(), "dashboard");
   as(U.dcc);
-  assert.equal(sh.defaultTab(), "register");
-  as(U.viewer);
-  assert.equal(sh.defaultTab(), "register");
-  assert.deepStrictEqual(plain(E.ui.dashboard.sections(E.model.createEmptyDb("P"), U.dcc, ASOF)), []);
+  assert.equal(sh.defaultTab(), "dashboard");
 });
 
 test("client: ball in my court lists the documents pending with B only, most days waiting first; recently returned are B's sheets", () => {
@@ -211,4 +208,81 @@ test("reviewer: recently returned keeps the last 20 sheets; a reviewer user not 
   assert.equal(back.rows[0].date, "2026-02-05");
   const stray = Object.assign({}, U.client, { partyId: "p_V2" });
   assert.deepStrictEqual(plain(E.ui.dashboard.sections(db, stray, ASOF)), []);
+});
+
+// ---- DCC (WP6) -----------------------------------------------------------------------------
+// In the fixture: V1-002 came in on 02-02 and waits for the controller; V1-007 waits for it
+// after A answered (B never had it); A's AP on V1-006 (c6a) and B's (c6b) were never forwarded.
+const DCC_IDS = ["vendors", "agentCrs", "clientCrs", "requests"];
+
+test("dcc sections: From vendors, From review agent, From client, Addition requests, in order", () => {
+  const { E, db } = fixture();
+  const list = plain(E.ui.dashboard.sections(db, U.dcc, ASOF));
+  assert.deepStrictEqual(list.map((s) => [s.id, s.title]), [["vendors", "From vendors"], ["agentCrs", "From review agent"],
+    ["clientCrs", "From client"], ["requests", "Addition requests"]]);
+  assert.deepStrictEqual(list.map((s) => s.id), DCC_IDS);
+});
+
+test("dcc From vendors: incoming TRs with a document waiting for the controller, newest first, dropped once forwarded", () => {
+  const { E, db, d2, d7 } = fixture();
+  let s = sec(plain(E.ui.dashboard.sections(db, U.dcc, ASOF)), "vendors");
+  assert.deepStrictEqual(s.rows.map((r) => r.items.map((it) => it.docNo)), [["V1-002"], ["V1-007"]]);
+  const r2 = s.rows[0];
+  assert.deepStrictEqual([r2.date, r2.days, r2.from, /^TR-IN-/.test(r2.number)], ["2026-02-02", 8, "Alpha Vendor", true]);
+  // Both reviewers for V1-002; only B for V1-007 (A already had it).
+  assert.deepStrictEqual(r2.items[0].reviewers, ["A", "B"]);
+  assert.deepStrictEqual(s.rows[1].items[0].reviewers, ["B"]);
+  E.ops.run(db, U.dcc, "forwardToReviewers", { reviewers: ["A", "B"], items: [{ docId: d2.id, revId: r2.items[0].revId }] }, { today: ASOF });
+  s = sec(plain(E.ui.dashboard.sections(db, U.dcc, ASOF)), "vendors");
+  assert.deepStrictEqual(s.rows.map((r) => r.items[0].docNo), ["V1-007"]);
+  assert.equal(d7.docNo, "V1-007");
+});
+
+test("dcc forwarding: defaults exclude A for an agent-originated document; the plan splits by reviewer set and the ops accept it", () => {
+  const { E, M, db, a2, d2 } = fixture();
+  // One transmittal from the review agent could only carry its own documents; put an agent
+  // document and a vendor document in the same plan as the DCC may tick both rows.
+  const ra2 = E.actions.receiveFromOriginator(db, { date: "2026-02-09", fromId: "p_A", items: [{ docId: a2.id, rev: "A", purpose: "IFR" }] });
+  const s = sec(plain(E.ui.dashboard.sections(db, U.dcc, ASOF)), "vendors");
+  const agentRow = s.rows.find((r) => r.items[0].docNo === "A-002");
+  assert.ok(agentRow, JSON.stringify(s.rows));
+  assert.equal(agentRow.from, M.partyName(db, "p_A"));
+  assert.deepStrictEqual(agentRow.items[0].reviewers, ["B"]);
+  const v2row = s.rows.find((r) => r.items[0].docNo === "V1-002");
+  const D = E.ui.dashboard;
+  let plan = plain(D.forwardPlan(agentRow.items.concat(v2row.items), ["A", "B"]));
+  assert.deepStrictEqual(plan, [
+    { reviewers: ["B"], items: [{ docId: a2.id, revId: ra2.revisions[0].id }] },
+    { reviewers: ["A", "B"], items: [{ docId: d2.id, revId: v2row.items[0].revId }] }
+  ]);
+  // Only A chosen: the agent's own document is left out.
+  assert.deepStrictEqual(plain(D.forwardPlan(agentRow.items.concat(v2row.items), ["A"])),
+    [{ reviewers: ["A"], items: [{ docId: d2.id, revId: v2row.items[0].revId }] }]);
+  plan.forEach((p) => E.ops.run(db, U.dcc, "forwardToReviewers", p, { today: ASOF }));
+  assert.equal(E.status.of(db, a2.id, ASOF).ball, "B");
+  assert.equal(E.status.of(db, d2.id, ASOF).ball, "A+B");
+  assert.equal(sec(plain(D.sections(db, U.dcc, ASOF)), "vendors").rows.filter((r) => /^(A-002|V1-002)$/.test(r.items[0].docNo)).length, 0);
+});
+
+test("dcc From review agent / From client: unforwarded sheets of that reviewer only, newest first, forwardComments takes them", () => {
+  const { E, db, c6a, c6b, d8 } = fixture();
+  const r8 = E.status.of(db, d8.id, ASOF).latestRev;
+  const c8 = E.actions.receiveFromReviewer(db, { reviewer: "A", date: "2026-02-09", items: [{ docId: d8.id, revId: r8.id, result: "CM" }] }).commentSheets[0];
+  let list = plain(E.ui.dashboard.sections(db, U.dcc, ASOF));
+  const a = sec(list, "agentCrs"), b = sec(list, "clientCrs");
+  assert.deepStrictEqual(a.rows.map((r) => r.id), [c8.id, c6a.id]);
+  assert.deepStrictEqual(b.rows.map((r) => r.id), [c6b.id]);
+  assert.deepStrictEqual([a.rows[0].docNo, a.rows[0].rev, a.rows[0].result, a.rows[0].date, a.rows[0].days, a.rows[0].originator],
+    ["V1-008", "A", "CM", "2026-02-09", 1, "Alpha Vendor"]);
+  E.ops.run(db, U.dcc, "forwardComments", { crsIds: [c8.id] }, { today: ASOF });
+  list = plain(E.ui.dashboard.sections(db, U.dcc, ASOF));
+  assert.deepStrictEqual(sec(list, "agentCrs").rows.map((r) => r.id), [c6a.id]);
+});
+
+test("dcc Addition requests: pending ones of every party, newest first, with the requester", () => {
+  const { E, db } = fixture();
+  const s = sec(plain(E.ui.dashboard.sections(db, U.dcc, ASOF)), "requests");
+  assert.deepStrictEqual(s.rows.map((r) => r.number), ["AR-0004", "AR-0001", "AR-0002"]);
+  assert.deepStrictEqual([s.rows[1].from, s.rows[1].docNo, s.rows[1].title, s.rows[1].days, s.rows[1].reason],
+    ["QQV2 Vendor Two", "QQV2-NEW-1", "QQV2 new doc", 2, "QQV2 reason"]);
 });

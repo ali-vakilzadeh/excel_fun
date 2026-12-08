@@ -1458,7 +1458,7 @@
     {
      "id": "T6.1",
      "title": "DCC dashboard and actions; AB-FB; register progress columns",
-     "status": "pending",
+     "status": "done",
      "files": {
       "modify": [
        "pb_public/app/js/ui/dashboard.js",
@@ -1466,7 +1466,18 @@
        "pb_public/app/js/ui/doc-panel.js",
        "pb_public/app/js/core/query.js",
        "tests/dashboard.test.js",
-       "tests/query.test.js"
+       "tests/query.test.js",
+       "T6.1 Ruling: the 'From vendors' Forward dialog ticks every reviewer a listed document may still go to (enabled, not its own originator, not already sent that revision); each document goes to the ticked reviewers it may go to, one forwardToReviewers op per reviewer set, each started once the previous one is saved — the op takes one reviewer list for all its items and refuses a document already under review — cost if wrong: an agent-originated document never goes to the agent, by design of the op",
+       "T6.1 Ruling: 'From vendors' lists incoming transmittals that brought revisions (so not a reviewer's comment return), with the documents whose latest revision waits for the controller: WITH_CTRL, or a re-issue of a closed document no reviewer has yet (as the op's place 'ctrl') — cost if wrong: a closed re-issue would otherwise be invisible on the dashboard",
+       "T6.1 Ruling: register columns 'Progress stage' and 'Progress %' (group 'progress'), computed per call from EDMS.progress; the stage codes show as 'Not issued' and 'AB-FB', list codes as they are; neither column is in the register's default columns — cost if wrong: one click in Columns to show them",
+       "T6.1 Ruling: the DCC now lands on My dashboard (supersedes the T5.1 ruling that kept the DCC on Register until its dashboard existed) — cost if wrong: one click",
+       "T6.1 Ruling: the comment-sheet sections' button reads 'Forward to originator' (plan: 'to vendor'): the originator may be the review agent; ticked sheets go in one forwardComments op per section — cost if wrong: wording",
+       "T6.1 Ruling: Approve opens the request's fields in the same form as the request (no reason box), editable before decideAddition approve:true; Reject asks for the reason (required) and the requester sees it — cost if wrong: none known",
+       "T6.1 Ruling: As-Built in the document panel (DCC, edit mode): a date (default today) with 'Mark As-Built - Final Book' for a closed AFC, AFD or AFP document; once marked, its date and 'Clear As-Built' (asks first); both are markAsBuilt — cost if wrong: none known",
+       "T6.1 Ruling: action buttons are not disabled while a save is pending; a click then is refused locally (BUSY) and shown as a toast, as on the other tabs — cost if wrong: a toast instead of a greyed button",
+       "T6.1 Ruling: e2e-roles now drives the DCC through its dashboard (Forward dialog, comment sheets per section, approve the addition with an edited title); the v1 'Forward to originator' form is no longer driven in a browser (its toReviewers form still is, in e2e-dcc; its pure parts in transmittals.test.js) — cost if wrong: a browser-only regression in that v1 form goes unseen",
+       "T6.1 Note: the pure builders (dashboard.test.js, query.test.js) were written test-first; the approveArgs/rejectArgs and asBuiltAction tests were written after their code (asBuiltAction's first run failed on its fixture, which needed real approvals to close an AFC document)",
+       "T6.1 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 314/314, 0 skipped"
       ]
      },
      "interfaces": {

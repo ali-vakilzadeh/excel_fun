@@ -322,6 +322,36 @@
     if (inputs.docNo) inputs.docNo.focus();
   }
 
+  // As-Built - Final Book (spec): which action the DCC sees for this document. 'clear' once it
+  // is marked; 'mark' for a closed AFC, AFD or AFP document (as markAsBuilt checks); else null.
+  var AS_BUILT = ["AFC", "AFD", "AFP"];
+  function asBuiltAction(db, d, asOf) {
+    if (d.asBuiltDate) return "clear";
+    if (AS_BUILT.indexOf(d.targetFinal) < 0) return null;
+    var s = EDMS.status.of(db, d.id, asOf);
+    return s && s.closed ? "mark" : null;
+  }
+
+  function asBuiltSection(db, d) {
+    var what = asBuiltAction(db, d, st().today || EDMS.util.today());
+    if (!what) return null;
+    if (what === "clear") {
+      return h("section", { class: "panel-actions as-built" },
+        h("span", { class: "sub" }, "As-Built - Final Book on " + d.asBuiltDate + " "),
+        h("button", { type: "button", class: "btn", "data-action": "clear-as-built", onclick: function () {
+          ui.confirm("Clear the As-Built mark of " + d.docNo + "?", "Clear").then(function (ok) {
+            if (ok) tryOp("markAsBuilt", { docId: d.id, date: null });
+          });
+        } }, "Clear As-Built"));
+    }
+    var date = h("input", { type: "date", class: "input", "aria-label": "As-Built date", value: st().today || EDMS.util.today() });
+    return h("section", { class: "panel-actions as-built" },
+      date,
+      h("button", { type: "button", class: "btn btn-primary", "data-action": "mark-as-built", onclick: function () {
+        tryOp("markAsBuilt", { docId: d.id, date: date.value });
+      } }, "Mark As-Built - Final Book"));
+  }
+
   function render() {
     var p = el();
     if (!p || currentId === null) return;
@@ -340,6 +370,8 @@
       p.appendChild(h("section", { class: "panel-actions" },
         h("button", { type: "button", class: "btn", onclick: function () { addRevisionDialog(d); } }, "Add revision"),
         h("button", { type: "button", class: "btn btn-danger", onclick: function () { deleteDoc(d); } }, "Delete document")));
+      var ab = asBuiltSection(db, d);
+      if (ab) p.appendChild(ab);
     }
     p.appendChild(timelineSection(db, d.id));
   }
@@ -363,6 +395,6 @@
 
   ui.docPanel = {
     open: open, openByNo: openByNo, openNew: openNew, close: close,
-    timeline: timeline, timelineCount: timelineCount, friendlyError: friendlyError, saveField: saveField
+    timeline: timeline, timelineCount: timelineCount, friendlyError: friendlyError, saveField: saveField, asBuiltAction: asBuiltAction
   };
 })(typeof window !== "undefined" ? window : globalThis);
