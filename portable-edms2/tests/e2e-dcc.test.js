@@ -185,6 +185,19 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     assert.ok(!viewerTabs.includes("import") && !viewerTabs.includes("settings"), "viewer tabs: " + viewerTabs);
     assert.ok(viewerTabs.includes("register"));
     assert.equal(await v.eval("EDMS.app.state.mode"), "read");
+    // The viewer lands on its dashboard: status changes, summary, progress and the monthly line.
+    assert.equal(await v.eval("document.getElementById('tab-dashboard').getAttribute('aria-selected')"), "true");
+    await v.waitFor("document.querySelectorAll('[data-section=statusChanges] tbody tr').length > 0", 10000);
+    assert.deepStrictEqual(await v.eval("Array.from(document.querySelectorAll('#view [data-section]')).map((x) => x.getAttribute('data-section'))"),
+      ["statusChanges", "summary", "progress", "monthly"]);
+    assert.ok(await v.eval("!!document.querySelector('[data-section=progress] .pv-hero')"), "the progress tile");
+    assert.ok(await v.eval("!!document.querySelector('[data-section=monthly] svg.pv-line')"), "the monthly line");
+    assert.ok(await v.eval("!document.querySelector('#view .message')"), "no reviewer message for the viewer");
+    // The DCC's dashboard keeps its own sections and adds summary and progress below them.
+    await tab(p, "dashboard");
+    const dccSecs = await p.eval("Array.from(document.querySelectorAll('#view [data-section]')).map((x) => x.getAttribute('data-section'))");
+    assert.deepStrictEqual(dccSecs.slice(-2), ["summary", "progress"], "dcc sections: " + dccSecs);
+    assert.ok(!dccSecs.includes("statusChanges") && !dccSecs.includes("monthly"));
     await openDoc(v, "E2E-002");
     assert.equal(await v.eval("document.querySelectorAll('#panel input, #panel select, #panel textarea').length"), 0);
     assert.match(await v.eval("document.getElementById('panel').textContent"), /Foundation plan, revised/);

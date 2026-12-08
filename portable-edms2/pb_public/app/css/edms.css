@@ -256,3 +256,22 @@ tr.is-new td { font-weight: 600; }
 .ar-approved { color: var(--closed); }
 .file-list { margin: 0 0 4px; padding: 0; list-style: none; }
 .compose-items td { min-width: 6em; }
+
+/* ---- progress panels (ui/progress-view.js) ---- */
+.pv-grid { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+.count-table { width: auto; min-width: 200px; }
+.count-table caption { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 2px 0 4px; }
+.pv-tile { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 4px 0 10px; }
+.pv-hero { font-family: var(--display); font-size: 36px; font-weight: 600; line-height: 1; color: var(--ink); }
+.pv-missing { color: var(--revise); }
+.pv-groups { width: auto; min-width: 420px; }
+.pv-bar { width: 160px; }
+.pv-meter { display: block; height: 8px; border-radius: 4px; background: #e7e7e7; overflow: hidden; }
+.pv-meter-fill { display: block; height: 100%; border-radius: 4px; background: #2370cd; }
+.pv-chart { position: relative; max-width: 720px; }
+.pv-line { display: block; width: 100%; height: auto; }
+.pv-tip { position: absolute; transform: translate(-50%, -130%); padding: 2px 8px; background: #fff; border: 1px solid var(--rule-strong);
+  border-radius: 3px; font-size: 12px; white-space: nowrap; pointer-events: none; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.pv-table { margin-top: 6px; }
+.pv-table summary { cursor: pointer; color: var(--ink-soft); }
+.pv-hidden { color: var(--ink-soft); font-style: italic; }

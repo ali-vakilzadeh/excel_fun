@@ -5,7 +5,7 @@ const { load, plain } = require("./helpers/load");
 
 const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/journal.js", "core/actions.js", "core/status.js",
   "core/query.js", "core/progress.js", "core/roles.js", "core/scope.js", "io/csv.js", "io/import.js", "io/export.js", "core/ops.js", "ui/dom.js", "ui/shell.js", "ui/register.js", "ui/doc-panel.js", "ui/transmittals.js", "ui/sheets.js",
-  "ui/dashboard.js", "ui/compose.js", "ui/additions.js"];
+  "ui/progress-view.js", "ui/dashboard.js", "ui/compose.js", "ui/additions.js"];
 
 const VENDOR1 = { id: "u6", username: "vendor1", role: "vendor", partyId: "p_V1" };
 const DCC = { id: "u2", username: "dcc1", role: "dcc", partyId: "p_CTRL" };

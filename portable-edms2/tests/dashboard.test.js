@@ -4,8 +4,8 @@ const assert = require("node:assert");
 const { load, plain } = require("./helpers/load");
 
 const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/actions.js", "core/status.js", "core/roles.js",
-  "core/scope.js", "ui/dom.js", "ui/shell.js", "ui/register.js", "ui/doc-panel.js", "ui/transmittals.js", "ui/sheets.js",
-  "ui/import-view.js", "ui/settings.js", "ui/dashboard.js", "ui/compose.js", "ui/additions.js", "core/ops.js"];
+  "core/scope.js", "core/progress.js", "ui/dom.js", "ui/shell.js", "ui/register.js", "ui/doc-panel.js", "ui/transmittals.js", "ui/sheets.js",
+  "ui/import-view.js", "ui/settings.js", "ui/progress-view.js", "ui/dashboard.js", "ui/compose.js", "ui/additions.js", "core/ops.js"];
 
 const ASOF = "2026-02-10";
 const U = {
@@ -285,4 +285,17 @@ test("dcc Addition requests: pending ones of every party, newest first, with the
   assert.deepStrictEqual(s.rows.map((r) => r.number), ["AR-0004", "AR-0001", "AR-0002"]);
   assert.deepStrictEqual([s.rows[1].from, s.rows[1].docNo, s.rows[1].title, s.rows[1].days, s.rows[1].reason],
     ["QQV2 Vendor Two", "QQV2-NEW-1", "QQV2 new doc", 2, "QQV2 reason"]);
+});
+
+test("progress panels: the viewer lands on its dashboard (status changes, summary, progress, monthly line); other roles add summary and progress; the system admin has none", () => {
+  const { E } = fixture();
+  const D = E.ui.dashboard, sh = E.ui.shell;
+  assert.deepStrictEqual(plain(D.panels(U.viewer)), ["statusChanges", "summary", "progress", "monthly"]);
+  ["dcc", "vendor1", "agent", "client"].forEach((k) => assert.deepStrictEqual(plain(D.panels(U[k])), ["summary", "progress"], k));
+  const admin = { id: "u9", username: "admin", role: "sysadmin", partyId: "" };
+  assert.deepStrictEqual(plain(D.panels(admin)), []);
+  assert.equal(D.hasDashboard(U.viewer), true);
+  assert.equal(D.hasDashboard(admin), false);
+  E.app = { state: { user: U.viewer, db: { settings: { mdlImportedAt: "2026-01-01" } } } };
+  assert.equal(sh.defaultTab(), "dashboard");
 });

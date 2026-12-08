@@ -222,23 +222,33 @@
 
   function grouped(list, group) { list.forEach(function (s) { s.group = group; }); return list; }
 
+  // Each builder takes the statuses already computed for asOf (EDMS.status.all), once per render.
   var BUILDERS = {
-    dcc: function (db, user, asOf) { return dccSections(db, user, asOf, EDMS.status.all(db, asOf)); },
-    vendor: function (db, user, asOf) { return originatorSections(db, user, asOf, EDMS.status.all(db, asOf)); },
-    client: function (db, user, asOf) { return reviewerSections(db, user, asOf, EDMS.status.all(db, asOf)); },
+    dcc: function (db, user, asOf, all) { return dccSections(db, user, asOf, all); },
+    vendor: function (db, user, asOf, all) { return originatorSections(db, user, asOf, all); },
+    client: function (db, user, asOf, all) { return reviewerSections(db, user, asOf, all); },
     // The review agent reviews, and originates documents of its own.
-    agent: function (db, user, asOf) {
-      var all = EDMS.status.all(db, asOf);
+    agent: function (db, user, asOf, all) {
       return grouped(reviewerSections(db, user, asOf, all), "My reviews").concat(grouped(originatorSections(db, user, asOf, all), "My own documents"));
-    }
+    },
+    // The viewer has no work lists: its dashboard is the progress panels alone.
+    viewer: function () { return []; }
   };
 
-  // sections(db, user, asOf) -> [{id, title, count, rows, ...}]; [] for a role without a dashboard yet.
-  function sections(db, user, asOf) {
+  // sections(db, user, asOf, statuses?) -> [{id, title, count, rows, ...}]; [] for a role without a dashboard.
+  function sections(db, user, asOf, statuses) {
     var b = user && BUILDERS[user.role];
-    return b ? b(db, user, asOf || EDMS.util.today()) : [];
+    if (!b) return [];
+    asOf = asOf || EDMS.util.today();
+    return b(db, user, asOf, statuses || EDMS.status.all(db, asOf));
   }
   function hasDashboard(user) { return !!(user && BUILDERS[user.role]); }
+  // panels(user) -> the progress panels below the work lists, in order; the viewer's dashboard is
+  // only these, with the last status changes first and the monthly line last.
+  function panels(user) {
+    if (!hasDashboard(user)) return [];
+    return user.role === "viewer" ? ["statusChanges", "summary", "progress", "monthly"] : ["summary", "progress"];
+  }
 
   // ---- UI -----------------------------------------------------------------------------------
   // Ticked rows per section ('ball' for compose, 'review' for return).
@@ -466,17 +476,60 @@
       h("div", { class: "tb-group" }, tools)));
     var scroll = h("div", { class: "view-scroll" });
     container.appendChild(scroll);
-    var list = sections(db, user, s.today || EDMS.util.today()), group = null;
-    if (!list.length) {
+    var asOf = s.today || EDMS.util.today(), all = EDMS.status.all(db, asOf);
+    var list = sections(db, user, asOf, all), group = null;
+    if (!list.length && (user.role === "client" || user.role === "agent")) {
       scroll.appendChild(h("section", { class: "message" }, h("p", null, "Your account is not linked to a reviewer. Ask the document controller to check the reviewer settings.")));
     }
     list.forEach(function (sec) {
       if (sec.group && sec.group !== group) { group = sec.group; scroll.appendChild(h("h2", { class: "dash-group" }, group)); }
       scroll.appendChild(drawSection(sec, user));
     });
+    drawPanels(scroll, container, s, asOf, all);
   }
 
-  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, render: render, forwardPlan: forwardPlan,
+  // ---- progress panels ----------------------------------------------------------------------
+  var groupField = null;              // the field progress is grouped by, kept across redraws
+  var changes = { key: null, rows: null, error: null };
+  var monthly = null;                 // ui.progressView.monthlyCache(), made on first use
+
+  // The last status changes, read from the server once per user and db version (never for vendors:
+  // the server refuses them, and only the viewer's dashboard shows the panel).
+  function loadChanges(container, s) {
+    var key = s.user.id + ":" + s.version;
+    if (changes.key === key || s.user.role === "vendor") return;
+    changes.key = key;
+    changes.error = null;
+    EDMS.http.request("/api/edms/status-changes?limit=50").then(function (body) {
+      if (changes.key !== key) return;
+      changes.rows = ui.progressView.statusRows(body && body.rows);
+      if (container.isConnected) render(container);
+    }, function () {
+      if (changes.key !== key) return;
+      changes.error = "The status changes could not be read just now.";
+      if (container.isConnected) render(container);
+    });
+  }
+
+  function drawPanels(scroll, container, s, asOf, all) {
+    var pv = ui.progressView, db = s.db, user = s.user;
+    if (!pv) return;
+    panels(user).forEach(function (id) {
+      if (id === "statusChanges") {
+        loadChanges(container, s);
+        scroll.appendChild(pv.statusChangesPanel(changes.rows, changes.error));
+      } else if (id === "summary") {
+        scroll.appendChild(pv.summaryPanel(db, asOf, all));
+      } else if (id === "progress") {
+        scroll.appendChild(pv.progressPanel(db, asOf, groupField, function (key) { groupField = key; render(container); }, all));
+      } else if (id === "monthly") {
+        monthly = monthly || pv.monthlyCache();
+        scroll.appendChild(pv.monthlyLine(db, null, null, monthly.get(db, user.id + ":" + s.version, asOf)));
+      }
+    });
+  }
+
+  ui.dashboard = { DASH: DASH, sections: sections, hasDashboard: hasDashboard, panels: panels, render: render, forwardPlan: forwardPlan,
     ticked: function (id) { return Object.keys(ticked[id || "ball"] || {}); } };
   if (ui.registerTab) {
     ui.registerTab({ id: "dashboard", label: "My dashboard", render: render, refresh: render,

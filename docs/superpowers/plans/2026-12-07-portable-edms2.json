@@ -1477,7 +1477,17 @@
        "T6.1 Ruling: action buttons are not disabled while a save is pending; a click then is refused locally (BUSY) and shown as a toast, as on the other tabs — cost if wrong: a toast instead of a greyed button",
        "T6.1 Ruling: e2e-roles now drives the DCC through its dashboard (Forward dialog, comment sheets per section, approve the addition with an edited title); the v1 'Forward to originator' form is no longer driven in a browser (its toReviewers form still is, in e2e-dcc; its pure parts in transmittals.test.js) — cost if wrong: a browser-only regression in that v1 form goes unseen",
        "T6.1 Note: the pure builders (dashboard.test.js, query.test.js) were written test-first; the approveArgs/rejectArgs and asBuiltAction tests were written after their code (asBuiltAction's first run failed on its fixture, which needed real approvals to close an AFC document)",
-       "T6.1 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 314/314, 0 skipped"
+       "T6.1 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 314/314, 0 skipped",
+       "T6.2 Ruling: 'final status' in the summary is the document's target final status (targetFinal), in the project's list order, '(none)' last — the register has no other final-status field — if the client meant the achieved status, the third count table changes",
+       "T6.2 Ruling: 'ball in court' counts read 'Originator', 'Controller', the reviewer names joined ' + ' (e.g. 'Review agent + Client') or 'None (closed)' — the same words the dashboards use — a label change only",
+       "T6.2 Ruling: progress shows one hero percentage (earned of planned man-hours), a 'N documents have no man-hours' line, a table by originator with meters, and an optional second table by a field the user picks (class, final status or a custom field; the choice is kept until the page reloads) — cost if wrong: one extra grouping",
+       "T6.2 Ruling: the monthly line runs from the first month with a revision or transmittal to the as-of month, at most 60 months; one replay per user and db version, and once a replay passes 2 s the line stays hidden (with its note) for the rest of the session rather than retrying on every poll — cost if wrong: a viewer must reload to see the line after the data shrinks",
+       "T6.2 Ruling: the viewer lands on its dashboard (status changes, summary, progress, monthly line); every other role with a dashboard gets summary and progress below its own sections, scoped to the documents it reads; the system admin gets no dashboard (left for WP7) — cost if wrong: one more role entry",
+       "T6.2 Ruling: the status changes are fetched (GET /api/edms/status-changes?limit=50) only for the viewer's dashboard, once per user and db version, never for vendors; a failed read shows a quiet line in the panel, no toast — cost if wrong: a stale list until the next change",
+       "T6.2 Ruling: the 'not linked to a reviewer' message now shows only for client and agent users with no sections (the viewer's empty work list is expected) — none",
+       "T6.2 Note: timing at 10k documents (make-big buildDb, 50k revisions, 1,040 transmittals; Node): status.all 252 ms, summary + progress 45 ms, the 11-month replay 1.6-2.1 s — right at the 2 s budget; the cutoff is checked after each month, so the worst blocking is about 2.2 s before the line hides",
+       "T6.2 Note: the pure builders and the monthly cache and panels() tests were written test-first (watched fail); the DOM wiring is covered by e2e-dcc (viewer panels in order, the DCC's two panels last)",
+       "T6.2 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 323/323, 0 skipped"
       ]
      },
      "interfaces": {
@@ -1525,7 +1535,7 @@
     {
      "id": "T6.2",
      "title": "Progress panels, summary and the viewer dashboard",
-     "status": "pending",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/ui/progress-view.js",
