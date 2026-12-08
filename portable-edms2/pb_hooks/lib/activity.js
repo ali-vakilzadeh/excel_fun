@@ -75,15 +75,20 @@ function search(app, q) {
   const page = Math.max(1, Math.floor(Number(str("page"))) || 1);
   const per = Math.floor(Number(str("perPage")));
   const perPage = per >= 1 ? Math.min(per, 500) : 50;
-  const where = [], exprs = [], params = {};
-  if (from) { where.push("at >= {:from}"); params.from = from + "T00:00:00"; exprs.push($dbx.exp("at >= {:from}", { from: params.from })); }
-  if (to) { where.push("at <= {:to}"); params.to = to + "T23:59:59"; exprs.push($dbx.exp("at <= {:to}", { to: params.to })); }
-  if (username) { where.push("username ~ {:username}"); params.username = username; exprs.push($dbx.like("username", username)); }
-  if (action) { where.push("action = {:action}"); params.action = action; exprs.push($dbx.hashExp({ action: action })); }
-  const recs = app.findRecordsByFilter("activity", where.join(" && "), "-at,-@rowid", perPage, (page - 1) * perPage, params);
+  // One set of expressions for the rows and the count, so they always agree; the user name is a
+  // literal part of the name ($dbx.like escapes % and _).
+  const exprs = [];
+  if (from) exprs.push($dbx.exp("at >= {:from}", { from: from + "T00:00:00" }));
+  if (to) exprs.push($dbx.exp("at <= {:to}", { to: to + "T23:59:59" }));
+  if (username) exprs.push($dbx.like("username", username));
+  if (action) exprs.push($dbx.hashExp({ action: action }));
+  const recs = arrayOf(new Record);
+  const query = app.recordQuery("activity");
+  if (exprs.length) query.andWhere($dbx.and(...exprs));
+  query.orderBy("at DESC", "rowid DESC").limit(perPage).offset((page - 1) * perPage).all(recs);
   const items = recs.map((r) => {
     const o = {};
-    ROW_KEYS.forEach((k) => { o[k] = k === "details" ? JSON.parse(JSON.stringify(r.get("details") || null)) : r.getString(k); });
+    ROW_KEYS.forEach((k) => { o[k] = k === "details" ? JSON.parse(r.getString("details") || "null") : r.getString(k); });
     return o;
   });
   return { items: items, page: page, perPage: perPage, totalItems: app.countRecords("activity", ...exprs) };

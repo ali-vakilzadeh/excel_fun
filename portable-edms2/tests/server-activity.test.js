@@ -35,6 +35,19 @@ describe("server activity", () => {
     assert.deepStrictEqual(Object.keys(r.items[0]).sort(), ["action", "at", "coll", "details", "docNo", "id", "key", "role", "summary", "username"]);
   });
 
+  serverTest("the count agrees with the rows for user names with _ or % in them; details are objects", async () => {
+    for (const u of ["_", "%", "c_1", "dcc1", "a%1", "zz_"]) {
+      const r = await get("perPage=500&username=" + encodeURIComponent(u));
+      assert.equal(r.totalItems, r.items.length, u + ": " + r.totalItems + " counted, " + r.items.length + " listed");
+    }
+    // Literal: no user name here has _ or % in it.
+    assert.equal((await get("username=" + encodeURIComponent("%"))).totalItems, 0);
+    assert.equal((await get("username=" + encodeURIComponent("c_1"))).totalItems, 0);
+    const all = (await get("perPage=500")).items;
+    assert.ok(all.every((x) => x.details === null || (typeof x.details === "object" && !Array.isArray(x.details))), JSON.stringify(all.map((x) => x.details)));
+    assert.ok(all.some((x) => x.details && Object.keys(x.details).length > 0), "some row carries details");
+  });
+
   serverTest("filter by user name (part of it, any case) and by date", async () => {
     const r = await get("username=" + encodeURIComponent("DCC"));
     assert.ok(r.totalItems >= 4, JSON.stringify(r.items.map((x) => x.action)));
