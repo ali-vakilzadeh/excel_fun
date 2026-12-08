@@ -1494,6 +1494,9 @@
        "Final: fixed a status-changes reply redrew the dashboard over another tab (every tab draws into #view, so isConnected was always true) — dashboard.test.js 'status changes: fetched once per user and db version...' RED→GREEN, suite 324/324",
        "Final: Ruling: a failed status-changes read is not retried until the db version changes — the panel says so quietly and the next change refetches — cost if wrong: a viewer sees the error line until something changes or they reload",
        "Final: minor (deferred): the chosen progress grouping field and the sticky 'hidden' monthly line are kept per page, not per user, so a different user logging in on the same page inherits them",
+       "Final: minor (deferred): after a logout, a different viewer on the same page briefly sees the previous viewer's status-change rows until the new read lands (every viewer reads everything, so nothing leaks)",
+       "Final: minor (deferred): choosing a grouping field redraws the whole dashboard, so the scroll position goes back to the top",
+       "WP6 exit: vendor1's screenshot confirms the live scoping — Summary 2,000 documents, By originator only Vendor 1, no status changes or monthly line; its ball reads 'Review agent + Client' where the DCC sees 'Client', because the agent's unforwarded return is hidden from the vendor (the WP1 open question in WP8)",
        "WP6 done: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 suite 324/324, 0 skipped"
       ]
      },
