@@ -235,8 +235,10 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     await s.login("acme5", "0000");
     // Companies (spec section 7, setup): the sys admin names a vendor company and its code, and the reviewers.
     await a.waitFor("document.querySelector('[data-section=admin-parties] tr[data-party=p_V5]')", 10000);
-    await a.run("await t.set('tr[data-party=p_V5] input[data-field=code]', 'ACME'); await t.sleep(300);" +
-      " await t.set('tr[data-party=p_V5] input[data-field=name]', 'Acme Pumps'); await t.sleep(300);" +
+    // Back to back, like someone tabbing quickly through the boxes: a change made while the last one
+    // is still saving waits for it instead of being refused.
+    await a.run("await t.set('tr[data-party=p_V5] input[data-field=code]', 'ACME');" +
+      " await t.set('tr[data-party=p_V5] input[data-field=name]', 'Acme Pumps');" +
       " await t.set('tr[data-party=p_A] input[data-field=name]', 'Delta Engineering');");
     await until("the companies renamed", () => settings(s), (x) => x.parties.some((p) => p.id === "p_V5" && p.name === "Acme Pumps" && p.code === "ACME") &&
       x.reviewers.A.name === "Delta Engineering");

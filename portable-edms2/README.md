@@ -130,11 +130,13 @@ The server starts with these accounts, all with the PIN **0000**: `admin1`, `adm
 1. Log in as `admin1` with 0000 and choose your own PIN.
 2. **Admin > Project:** type the project name (1 to 120 characters) and press Save.
 3. **Admin > Companies:** give each vendor company its name and code, and name the review agent
-   and the client. A change is saved when you leave the box. The code is used in document
-   numbers and as the company's folder name under `dcc-files/`: 1 to 20 characters of A-Z, a-z,
-   0-9 and hyphen, unique, and never a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9,
-   LPT1 to LPT9). A blank code is made from the name. The document controller can do the same
-   in Settings.
+   and the client. A change is saved when you leave the box. The code is the company's folder
+   name under `dcc-files/`: 1 to 20 characters of A-Z, a-z, 0-9 and hyphen, unique, and never a
+   Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). A code cannot be left
+   blank; a company added without one gets a code made from its name. Set the codes before the
+   first upload: after a change, new files go into a folder with the new code, while earlier
+   files stay in the old folder (they still open from the app). The document controller can do
+   the same in Settings.
 
    ![Companies](docs/images/admin-companies.png)
 
@@ -431,7 +433,8 @@ A document's stage on a given day is, in this order:
 
 Snapshots live on the same disk as the data. Keep a copy elsewhere too:
 
-1. Stop the server (close its window, or end the task in Task Scheduler).
+1. Stop the server (close its window, or end the task in Task Scheduler). Check in Task Manager
+   that `pocketbase.exe` is no longer running: a copy taken while it runs may be damaged.
 2. Copy the whole `portable-edms2` folder to another disk or PC. At the least, copy `pb_data/`,
    `dcc-files/` and `snapshots/`.
 3. Start the server again.

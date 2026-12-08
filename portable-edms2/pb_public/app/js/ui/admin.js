@@ -83,6 +83,7 @@
   var containerEl = null;
   var usersCache = null;   // the last list fetched, so a redraw does not flash an empty table
   var snapsCache = null;
+  var partyQueue = Promise.resolve();   // Companies changes, saved one after another
 
   function st() { return EDMS.app.state; }
   function h() { return ui.h.apply(null, arguments); }
@@ -115,9 +116,13 @@
   // Companies (spec 7, setup): the vendors' names and codes, the review agent's and the client's names.
   function partiesSection(db) {
     var msg = note();
+    // One change at a time: a box left while the last change is still saving waits for it
+    // (the app refuses a second op while one is saving).
     function change(id, patch, el, old) {
       say(msg, "");
-      try { EDMS.app.op("settings.updateParty", { args: [id, patch] }); } catch (e) { say(msg, msgOf(e)); el.value = old; }
+      partyQueue = partyQueue.then(function () {
+        try { return EDMS.app.op("settings.updateParty", { args: [id, patch] }).saved; } catch (e) { say(msg, msgOf(e)); el.value = old; }
+      }).then(null, function () {});
     }
     var reviewerOf = {};
     ["A", "B"].forEach(function (k) { reviewerOf[db.settings.reviewers[k].partyId] = k; });
@@ -131,7 +136,7 @@
       return h("tr", { "data-party": p.id }, h("td", null, role), h("td", null, name), h("td", null, code));
     });
     return section("Companies", "admin-parties", [
-      h("p", { class: "sub" }, "The vendors' names and the codes used in document numbers, and the reviewers' names. A change is saved when you leave the box."),
+      h("p", { class: "sub" }, "The vendors' names and short codes (each code is the folder name of that vendor's files), and the reviewers' names. A change is saved when you leave the box."),
       h("table", { class: "reg admin-parties" }, h("thead", null, h("tr", null, h("th", null, "Role"), h("th", null, "Name"), h("th", null, "Code"))), h("tbody", null, rows)),
       msg]);
   }

@@ -1816,7 +1816,7 @@
   {
    "id": "WP8",
    "title": "Hardening, README, acceptance on the host PC",
-   "status": "pending",
+   "status": "awaiting-user",
    "sessionBudget": "medium",
    "dependsOn": [
     "WP7"
@@ -1870,7 +1870,10 @@
      "2026-12-08 T8.2 step 1: EDMS_REQUIRE_SERVER=1 EDMS_REQUIRE_CHROME=1 node --test 'portable-edms2/tests/**/*.test.js' -> 353/353 pass, 0 skipped. EDMS_PERF=1 server-ops -> 9/9; on 10,000 documents x 5 revisions: forwardToReviewers 1242 ms (budget 5 s), settings.setReviewerEnabled 3542 ms (budget 15 s), GET /api/edms/db for dcc1 1278 ms (budget 3 s, 26.9 M chars); vendor1 1052 ms.",
      "2026-12-08 T8.2 step 2: Final review: self-review (no subagent tool). Spec walked section by section against the tests: 5 roles and permissions (server auth, server users, ops registry, scope, shell tabs); 6 workflow (ops submit/forwardToReviewers/returnComments/forwardComments/v1 actions, status own-document and CM cases, e2e-roles); 7 setup and MDL (ops importMdl, import v2 cases, admin ops, e2e-dcc incl. the Companies step); 8 progress (progress.test, progress-view, dashboard summary/progress); 9 dashboards (dashboard.test, e2e-roles, e2e-dcc); 10 addition requests (ops requestAddition/decideAddition, compose additions); 11 files (server uploads and file route); 12 activity log (server activity, exporter.activityCsv); 13 snapshots (server snapshots); 14 data model (model v2 cases, server read routes); 15 app changes (app2, http, index.html loads); 16 folder layout (matches; PocketBase 0.43.0 per the WP0 ruling). Review focus: RF1 scope + read routes + file route + upload paths; RF2 server ops concurrent forwards; RF3 server snapshots restore; RF4 server uploads (disguised, macro, empty, over the limit, hostile names); RF5 app2 401 cases and e2e-roles disabled user. Finding: the sys admin had no UI to name the companies (fixed test-first, see the Ruling above). No other Critical or Important finding.",
      "Final: minor (deferred): the DCC dashboard heading reads 'My dashboard - Document controller: Document controller' (the role label and the controller party's name are the same words).",
-     "2026-12-08 T8.2 step 3: awaiting the user: the person checklist on the host PC (README section 13). WP8 stays open until the user reports it."
+     "2026-12-08 T8.2 step 3: awaiting the user: the person checklist on the host PC (README section 13). WP8 stays open until the user reports it.",
+     "2026-12-08 Final check: party codes are folder names only (not part of document numbers): the Companies sub-text and README 3.1 corrected, README says to set codes before the first upload (a later change sends new files to a new folder; old files keep their path) and that a code cannot be blanked; README 10 adds checking Task Manager before a disaster copy. Screenshots regenerated. WP8 status awaiting-user.",
+     "2026-12-08 Final: fixed: in Admin > Companies a change made while the previous one was still saving was refused (Saving, please wait) and its box reset; seen once in a full-suite run under load. Changes now wait for each other (ui/admin.js partyQueue). Test: e2e-dcc companies step now edits three boxes back to back, RED->GREEN; suite 353/353.",
+     "Final: minor (deferred): the DCC's Settings tab has the same refusal when two boxes are changed faster than one save (pre-existing since WP4; a quick second change shows 'Saving, please wait' and is not saved)."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [
