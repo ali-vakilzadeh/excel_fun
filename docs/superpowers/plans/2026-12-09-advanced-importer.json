@@ -110,7 +110,7 @@
     {
       "id": "MI1",
       "title": "Pure core: values, model/scope, planner, op (Node-tested)",
-      "status": "in-progress",
+      "status": "done",
       "sessionBudget": "full session",
       "dependsOn": [],
       "executionLog": [
@@ -133,7 +133,12 @@
         "Ruling (T1.4): statusCheck(db, planned, today) takes planned = {docId: 'open'|'closed' or {state,row,docNo,column,original}} and returns report rows. This is a slight widening of the plan's signature, so rows can carry the source row. apply() also counts statusDiffer and statusAgree. Cost if wrong: MI2's UI reads two extra counts.",
         "Ruling (T1.4): apply sets settings.mdrImportedAt = today and, when unset, mdlImportedAt = today (spec 11: an MDR migration also closes the one-time MDL import). Cost if wrong: the DCC cannot run the plain MDL import afterwards, which is intended.",
         "Ruling (T1.4): fixed defaults when the profile gives none: receipt date skip (the submission is left out, each of its cells reported), revision date, sent-to-A date and letter date fall back to the receipt date, return dates skip (no sheet), forward date is the later return date. suggest() aliases and value words are my call (listed in mdr-import.js). Cost if wrong: the DCC changes them in the MI2 wizard.",
-        "T1.4 done: io/mdr-import.js (TARGETS, suggest, plan, apply, statusCheck) registered in core.js and index.html. tests/mdr-import.test.js 7/7. Full suite with EDMS_REQUIRE_SERVER=1: 369/369. Fixture: 21 documents, 36 revisions, 35 TR-IN, 93 TR-OUT (35 to A, 28 letters, 30 forwards), 61 sheets, 1 merged, 1 status differs (AC-INS-IL-0007); apply 29 ms in Node."
+        "T1.4 done: io/mdr-import.js (TARGETS, suggest, plan, apply, statusCheck) registered in core.js and index.html. tests/mdr-import.test.js 7/7. Full suite with EDMS_REQUIRE_SERVER=1: 369/369. Fixture: 21 documents, 36 revisions, 35 TR-IN, 93 TR-OUT (35 to A, 28 letters, 30 forwards), 61 sheets, 1 merged, 1 status differs (AC-INS-IL-0007); apply 29 ms in Node.",
+        "Ruling (T1.5): ops.precheck takes an optional fifth argument ctx {today} (plan() needs today for the dry run); without it, util.today(). It returns undefined for every op but importMdr. Cost if wrong: none; MI2's route passes the same ctx it gives run().",
+        "Ruling (T1.5): importMdr's own run repeats only the cheap checks (MDL_DONE, NOT_EMPTY, BAD_VALUE); its IMPORT_FATAL comes from apply(), not from a second plan(), so a direct run costs one build, not a dry write plus a write. MDL_DONE (409) is reused for 'the MDR was already migrated', as the plan's interface says. Cost if wrong: the UI shows one code for both one-time imports, with different messages.",
+        "Ruling (T1.5): importMdr is allowed after the plain MDL import when there is still no revision or transmittal; the documents are then updated, not duplicated. The test fixture's clearHistory empties revisions, transmittals and sheets to make an empty-history project. Cost if wrong: none.",
+        "T1.5 done: op importMdr (DCC) + ops.precheck in core/ops.js, NOT_EMPTY 409, settings.mdrImportedAt default null + migrate. ops.test.js: 2 new tests, ALL_OPS lists importMdr; ops-journal.test.js has an importMdr round-trip case. Full suite with EDMS_REQUIRE_SERVER=1: 372/372.",
+        "MI1 done: exit criteria met (suite 372/372, ops-journal covers importMdr, T1.1 timings and rulings logged here and appended to WP8's executionLog in the v2 plan)."
       ],
       "goal": "Everything except the server hooks and the screen: after MI1 the migration runs end to end in Node on the synthetic fixture and the ops-journal round trip passes.",
       "tasks": [
@@ -347,7 +352,7 @@
         {
           "id": "T1.5",
           "title": "Op importMdr, precheck, ops-journal case",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "modify": [
               "pb_public/app/js/core/ops.js",

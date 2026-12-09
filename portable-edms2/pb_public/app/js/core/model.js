@@ -53,6 +53,7 @@
       customFields: [],
       progress: { NOT_ISSUED: 0, IFR: 30, IFA: 60, IFI: 100, AFD: 90, AFP: 90, AFC: 90, AB_FB: 100 },
       mdlImportedAt: null,
+      mdrImportedAt: null,
       maxUploadMb: 200
     };
   }
@@ -153,6 +154,7 @@
     delete s.views;   // v2 keeps saved views in the browser
     if (!s.progress || typeof s.progress !== "object") s.progress = d.progress;
     if (s.mdlImportedAt === undefined) s.mdlImportedAt = null;
+    if (s.mdrImportedAt === undefined) s.mdrImportedAt = null;
     if (typeof s.maxUploadMb !== "number" || !(s.maxUploadMb > 0)) s.maxUploadMb = d.maxUploadMb;
     fillPartyCodes(s.parties);
     DATA_COLLECTIONS.forEach(function (c) { if (!Array.isArray(db[c])) db[c] = []; });

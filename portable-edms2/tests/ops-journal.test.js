@@ -4,7 +4,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { plain } = require("./helpers/load");
-const { U, TODAY, CTX, F, fixture, submitArgs } = require("./helpers/ops-fixture");
+const { U, TODAY, CTX, F, fixture, submitArgs, mdrArgs, clearHistory } = require("./helpers/ops-fixture");
 
 const COLLS = ["documents", "revisions", "transmittals", "commentSheets", "replySheets", "additionRequests"];
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -77,6 +77,7 @@ const CASES = {
     const rows = [["Doc No", "Title", "Originator", "Man-hours", "Area"], ["M-001", "Plot plan", "Vendor One", "12", "North"], ["V1-NEW", "Renamed", "v1", "4", "South"], ["M-003", "Agent doc", "Review agent", "", ""]];
     return { user: U.dcc, args: { rows, mapping: fx.E.importer.suggestMapping(fx.db, rows[0]) } };
   }],
+  importMdr: [(fx) => ({ setup: () => clearHistory(fx.db), user: U.dcc, get args() { return mdrArgs(fx); } })],
   "record.update": [
     (fx) => ({ user: U.dcc, args: { coll: "documents", id: fx.d.new1.id, patch: { title: "New title", manHours: 7 }, base: { title: fx.d.new1.title } } }),
     (fx) => ({ user: U.dcc, args: { coll: "revisions", id: fx.rRev.id, patch: { purpose: "IFA" }, base: { purpose: "IFR" } } })

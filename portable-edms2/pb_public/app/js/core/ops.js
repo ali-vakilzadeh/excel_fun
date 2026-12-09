@@ -4,7 +4,7 @@
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
 
-  var STATUS = { FORBIDDEN: 403, NOT_FOUND: 404, BAD_STATE: 409, CONFLICT: 409, MDL_DONE: 409 };
+  var STATUS = { FORBIDDEN: 403, NOT_FOUND: 404, BAD_STATE: 409, CONFLICT: 409, MDL_DONE: 409, NOT_EMPTY: 409 };
   var OPS = Object.create(null);
 
   function err(code, msg) { var e = new Error(msg); e.code = code; e.status = STATUS[code] || 400; return e; }
@@ -319,6 +319,31 @@
     return sum;
   });
 
+  // MDR migration (spec 6): once, on a project with no history; all or nothing.
+  function mdrChecks(db, a) {
+    if (db.settings.mdrImportedAt) throw err("MDL_DONE", "The MDR was already migrated on " + db.settings.mdrImportedAt);
+    if (db.revisions.length || db.transmittals.length) {
+      throw err("NOT_EMPTY", "The project already has revisions or transmittals; the MDR can be migrated only into a project with no history");
+    }
+    if (!Array.isArray(a.rows) || a.rows.length < 2 || !a.rows.every(Array.isArray) || !a.profile || typeof a.profile !== "object" || Array.isArray(a.profile)) {
+      throw err("BAD_VALUE", "The MDR must be a table with a header row and an import profile");
+    }
+  }
+  function fatalErr(fatal) {
+    var e = err("IMPORT_FATAL", fatal.join("; "));
+    e.fatal = fatal;
+    return e;
+  }
+  def("importMdr", DCC, false, function (db, user, a, ctx) {
+    mdrChecks(db, a);
+    try {
+      return EDMS.mdrImport.apply(db, a.rows, a.profile, ctx);
+    } catch (e) {
+      if (e && e.code === "IMPORT_FATAL") throw fatalErr(e.fatal || [e.message]);
+      throw e;
+    }
+  });
+
   // Corrections by the DCC (v1 rules). record.update refuses an edit made on a stale copy.
   var RECORD_COLLS = ["documents", "revisions", "transmittals", "commentSheets", "replySheets"];
   function needColl(c) {
@@ -406,5 +431,17 @@
     return db.settings.progress;
   });
 
-  EDMS.ops = { names: names, allowed: allowed, needsUpload: needsUpload, run: run };
+  // precheck(name, db, user, args, ctx?): the refusals of an expensive op, without writing, so the
+  // server takes no snapshot for a request that will be refused. undefined when it would run.
+  function precheck(name, db, user, args, ctx) {
+    if (name !== "importMdr") return undefined;
+    if (!allowed(user, name)) throw err("FORBIDDEN", "You are not allowed to do this");
+    var a = args || {};
+    mdrChecks(db, a);
+    var p = EDMS.mdrImport.plan(db, a.rows, a.profile, { today: (ctx && ctx.today) || EDMS.util.today() });
+    if (p.fatal.length) throw fatalErr(p.fatal);
+    return undefined;
+  }
+
+  EDMS.ops = { names: names, allowed: allowed, needsUpload: needsUpload, run: run, precheck: precheck };
 })(typeof window !== "undefined" ? window : globalThis);

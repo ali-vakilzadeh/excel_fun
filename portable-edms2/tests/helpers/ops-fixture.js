@@ -2,7 +2,7 @@
 const assert = require("node:assert");
 const { load } = require("./load");
 
-const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/journal.js", "core/status.js", "core/roles.js", "core/scope.js", "core/actions.js", "io/import.js", "core/ops.js"];
+const FILES = ["core/ns.js", "core/model.js", "core/numbering.js", "core/journal.js", "core/status.js", "core/roles.js", "core/scope.js", "core/actions.js", "io/import.js", "io/mdr-values.js", "io/mdr-import.js", "core/ops.js"];
 
 const U = {
   admin: { id: "u0", username: "admin1", role: "sysadmin", partyId: "" },
@@ -56,4 +56,21 @@ function throwsCode(fn, code, status, msgPart) {
 }
 const submitArgs = (docId, extra) => Object.assign({ items: [{ docId, rev: "B", purpose: "IFA", files: [F("main.pdf")] }] }, extra || {});
 
-module.exports = { FILES, U, TODAY, CTX, F, fixture, throwsCode, submitArgs };
+// A small MDR for importMdr: V1 documents, one reviewer A return. clearHistory empties the fixture's
+// revisions, transmittals and sheets (importMdr runs only on a project with no history).
+const MDR_ROWS = [
+  ["Doc No", "Title", "Transmittal", "Rev", "Received Date", "Reviewer Code", "Reviewer Date"],
+  ["V1-NEW", "New title", "V1-T-001", "A", "01/02/2026", "COMMENTED", "05/02/2026"],
+  ["V1-NEW", "New title", "V1-T-002", "B", "10/02/2026", "", ""],
+  ["M-100", "Migrated doc", "V1-T-001", "0", "01/02/2026", "NO COMMENTS", "06/02/2026"]
+];
+function mdrArgs(fx) {
+  const profile = fx.E.mdrImport.suggest(fx.db, MDR_ROWS);
+  profile.defaults.originatorId = "p_V1";
+  return { rows: MDR_ROWS, profile };
+}
+function clearHistory(db) {
+  ["revisions", "transmittals", "commentSheets", "replySheets"].forEach((c) => { db[c].length = 0; });
+}
+
+module.exports = { FILES, U, TODAY, CTX, F, fixture, throwsCode, submitArgs, MDR_ROWS, mdrArgs, clearHistory };

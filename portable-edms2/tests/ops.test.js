@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { plain } = require("./helpers/load");
 
-const { U, TODAY, CTX, F, fixture, throwsCode, submitArgs } = require("./helpers/ops-fixture");
+const { U, TODAY, CTX, F, fixture, throwsCode, submitArgs, mdrArgs, clearHistory } = require("./helpers/ops-fixture");
 
 test("registry: names, allowed, needsUpload; unknown op and wrong role", () => {
   const { O, db } = fixture();
@@ -129,7 +129,7 @@ test("returnComments: the client returns as B with a note; checks", () => {
 
 // ---- T2.2: DCC and sys admin ops ----------------------------------------------
 const ALL_OPS = ["submit", "requestAddition", "returnComments", "forwardToReviewers", "forwardComments", "decideAddition",
-  "addDocument", "markAsBuilt", "importMdl", "record.update", "record.remove",
+  "addDocument", "markAsBuilt", "importMdl", "importMdr", "record.update", "record.remove",
   "v1.receiveFromOriginator", "v1.sendToReviewers", "v1.receiveFromReviewer", "v1.forwardToOriginator", "v1.addRevisionOnly",
   "settings.addListValue", "settings.removeListValue", "settings.updateReviewResult", "settings.setReviewerEnabled",
   "settings.renameReviewer", "settings.addCustomField", "settings.updateCustomField", "settings.removeCustomField",
@@ -370,4 +370,60 @@ test("admin ops: project name and the status-to-percent map", () => {
   throwsCode(() => O.run(db, U.dcc, "admin.setProgress", { map: { IFR: 35 } }, CTX), "FORBIDDEN", 403);
   O.run(db, U.admin, "admin.setProgress", { map: { IFR: 35, AB_FB: 100, NOT_ISSUED: 5 } }, CTX);
   assert.deepStrictEqual(plain(db.settings.progress), Object.assign({}, before, { IFR: 35, NOT_ISSUED: 5 }));
+});
+
+test("importMdr: DCC only, once, only on a project with no history, fatal profile refused", () => {
+  const f = fixture();
+  assert.equal(f.db.settings.mdrImportedAt, null);
+  throwsCode(() => f.O.run(f.db, U.vendor1, "importMdr", mdrArgs(f), CTX), "FORBIDDEN", 403);
+  // the fixture has revisions: refused, nothing written
+  const n = JSON.stringify(f.db);
+  throwsCode(() => f.O.run(f.db, U.dcc, "importMdr", mdrArgs(f), CTX), "NOT_EMPTY", 409);
+  assert.equal(JSON.stringify(f.db), n);
+  clearHistory(f.db);
+  const res = plain(f.O.run(f.db, U.dcc, "importMdr", mdrArgs(f), CTX));
+  assert.deepStrictEqual([res.counts.documents, res.counts.updates, res.counts.revisions, res.counts.trIn, res.counts.returnsA], [1, 1, 3, 2, 2]);
+  assert.ok(Array.isArray(res.report));
+  assert.equal(f.db.settings.mdrImportedAt, TODAY);
+  assert.equal(f.M.findDocByNo(f.db, "V1-NEW").migrated, undefined, "hand-made document stays hand-made");
+  throwsCode(() => f.O.run(f.db, U.dcc, "importMdr", mdrArgs(f), CTX), "MDL_DONE", 409);
+
+  // after a plain MDL import (no history yet) the MDR migration is still allowed
+  const g = fixture();
+  clearHistory(g.db);
+  g.db.settings.mdlImportedAt = "2026-03-01";
+  g.O.run(g.db, U.dcc, "importMdr", mdrArgs(g), CTX);
+  assert.equal(g.db.settings.mdrImportedAt, TODAY);
+
+  // bad args and a fatal profile
+  const h = fixture();
+  clearHistory(h.db);
+  throwsCode(() => h.O.run(h.db, U.dcc, "importMdr", { rows: "x", profile: {} }, CTX), "BAD_VALUE", 400);
+  throwsCode(() => h.O.run(h.db, U.dcc, "importMdr", { rows: [["Doc No"]] }, CTX), "BAD_VALUE", 400);
+  const bad = mdrArgs(h);
+  bad.profile.defaults.originatorId = null;
+  const n2 = JSON.stringify(h.db);
+  const e = throwsCode(() => h.O.run(h.db, U.dcc, "importMdr", bad, CTX), "IMPORT_FATAL", 400);
+  assert.deepStrictEqual(plain(e.fatal), ["Choose a default originator"]);
+  assert.equal(JSON.stringify(h.db), n2);
+});
+
+test("ops.precheck: importMdr refusals without writing; other ops pass through", () => {
+  const f = fixture();
+  const n = JSON.stringify(f.db);
+  throwsCode(() => f.O.precheck("importMdr", f.db, U.vendor1, mdrArgs(f), CTX), "FORBIDDEN", 403);
+  throwsCode(() => f.O.precheck("importMdr", f.db, U.dcc, mdrArgs(f), CTX), "NOT_EMPTY", 409);
+  assert.equal(JSON.stringify(f.db), n);
+  clearHistory(f.db);
+  const n2 = JSON.stringify(f.db);
+  const bad = mdrArgs(f);
+  bad.profile.defaults.originatorId = null;
+  const e = throwsCode(() => f.O.precheck("importMdr", f.db, U.dcc, bad, CTX), "IMPORT_FATAL", 400);
+  assert.deepStrictEqual(plain(e.fatal), ["Choose a default originator"]);
+  throwsCode(() => f.O.precheck("importMdr", f.db, U.dcc, { rows: 1 }, CTX), "BAD_VALUE", 400);
+  assert.equal(f.O.precheck("importMdr", f.db, U.dcc, mdrArgs(f), CTX), undefined);
+  assert.equal(JSON.stringify(f.db), n2, "precheck writes nothing");
+  f.db.settings.mdrImportedAt = "2026-03-01";
+  throwsCode(() => f.O.precheck("importMdr", f.db, U.dcc, mdrArgs(f), CTX), "MDL_DONE", 409);
+  assert.equal(f.O.precheck("submit", f.db, U.vendor1, {}, CTX), undefined);
 });
