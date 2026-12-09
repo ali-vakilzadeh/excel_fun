@@ -14,6 +14,7 @@ const FILES = [
   "core/scope.js",
   "io/import.js",
   "io/mdr-values.js",
+  "io/mdr-import.js",
   "core/ops.js"
 ];
 
