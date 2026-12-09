@@ -13,6 +13,7 @@ const FILES = [
   "core/roles.js",
   "core/scope.js",
   "io/import.js",
+  "io/mdr-values.js",
   "core/ops.js"
 ];
 

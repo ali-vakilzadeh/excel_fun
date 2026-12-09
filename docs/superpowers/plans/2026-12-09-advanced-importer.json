@@ -117,7 +117,10 @@
     "2026-12-09 session start: owner approved the plan; native execution on main. Ruling: the ledger is this executionLog (project rule), not .superpowers/sdd/ - the plan is JSON and the sdd scripts read markdown - cost if wrong: none, the log carries the same lines.",
     "T1.1 spike (400 docs, 2,000 revisions, 600 TR-IN + trInId updates, 1,600 comment sheets = 4,600 upserts; scratchpad copy of pb_hooks, deleted after): Node adds 292 ms; goja adds 1,391-1,438 ms; goja persist as today (store.persist: findByKey + one activity row per record) 6,848 ms -> 8.3 s wall; goja quiet persist (new Record + save per upsert, no lookup, no per-record activity, lastState by one UPDATE from status.all) 2,689 ms -> 4.1 s wall. Total with quiet persist is under the 6 s threshold.",
     "Ruling (T1.1): planner needs no extra performance maps - model.batch's batchIdx already makes adds fast in goja (1.4 s); T1.4 keeps docNo/rev maps only for grouping - cost if wrong: MI2 timing test fails and maps get added then.",
-    "Ruling (T1.1, carried to MI2 T2.1): store.persist must get a quiet mode for importMdr that (a) skips findByKey for records the journal added (they are new), (b) writes no per-record create activity rows (spec: one summary row), (c) writes no status rows but still sets lastState. The current persist path costs 6.8 s on 2,000 rows and would break the 10 s budget with real files - cost if wrong: an import of 2,000 rows takes ~9-10 s."
+    "Ruling (T1.1, carried to MI2 T2.1): store.persist must get a quiet mode for importMdr that (a) skips findByKey for records the journal added (they are new), (b) writes no per-record create activity rows (spec: one summary row), (c) writes no status rows but still sets lastState. The current persist path costs 6.8 s on 2,000 rows and would break the 10 s budget with real files - cost if wrong: an import of 2,000 rows takes ~9-10 s.",
+    "Ruling (T1.2): Excel serial 45994 is 2025-12-03, not 2025-12-02 as the plan said (45658 = 2025-01-01, +336 days); the test checks both 45658 and 45994 - cost if wrong: none, the arithmetic is fixed.",
+    "Ruling (T1.2): .gitattributes already has 'tests/fixtures/*.csv -text', which covers mdr-messy.csv; no change made - cost if wrong: none.",
+    "T1.2 done: io/mdr-values.js + tests/mdr-values.test.js (6 tests); fixture tests/fixtures/mdr-messy.csv (synthetic, 20 columns, 40 data rows + blank last row) made by a scratchpad generator. Fixture map for later tasks (CSV line = S/N + 1): line 2-5 AC-GEN-DW-0001 D0/D1/00/1 (line 4 title differs, REPLY DATE serial 46010, line 5 Closed with A and B approving); line 6 \\tAC-PRO-DS-0002 C1 on \\tAC-T-0001 (multi-line reviewer + result, letter reply cell); line 7 same doc+rev on AC-T-0006 (merged duplicate); line 8 AC-MEC-SP-0003 D0 with #N/A Duration, #VALUE! result, #N/A reviewer date; line 9 D1 on AC-T-0007_R, letter no #N/A, EN - Client FALSE; line 10 AC-ELE-LS-0004 blank TR number, Planned Date N\\A; line 11 same doc, blank Rev; line 12 TQ-AC-0001 originator Zenith Partners (unknown), Duration #N/A, Client STATUS E; line 13 CRS_ doc; line 14 RFC- doc; line 15 blank Doc No; line 16 AC-CIV-DW-0005 Received Date -; line 17 AC-CIV-DW-0006 received 30-Aug-2026, Reviewer Date 12-Sep; line 18 AC-INS-IL-0007 Closed, A approved, no client data; lines 19-40 eleven ordinary docs x2 (line 25 REPLY DATE serial 45994 = 2025-12-03, before its letter: date out of order); line 41 blank."
    ],
    "goal": "Everything except the server hooks and the screen: after MI1 the migration runs end to end in Node on the synthetic fixture and the ops-journal round trip passes.",
    "tasks": [
@@ -161,7 +164,7 @@
     {
      "id": "T1.2",
      "title": "Value parsing (io/mdr-values.js) and the synthetic fixture",
-     "status": "not-started",
+     "status": "done",
      "files": {
       "create": [
        "pb_public/app/js/io/mdr-values.js",

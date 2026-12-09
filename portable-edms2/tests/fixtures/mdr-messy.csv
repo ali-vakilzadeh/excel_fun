@@ -1,0 +1,48 @@
+S/N,Document No.,Description,Originator,Acme Transmittal,Rev.,Received Date,Planned Date,Duration,STATUS,Action By,Reviewer,Reviewer Code,Reviewer Date,Client LTR. NO.,Date,Client REPLY,REPLY DATE,Client STATUS,EN - Client
+1,AC-GEN-DW-0001,General arrangement,Acme Engineering,AC-T-0001,D0,3-Sep-2025,1-Sep-2025,-2,Open,Acme,"J. Doe
+K.  Lee",COMMENTED,9/20/2025,LT-AC-HC-25-001,22-Sep-25,,10-Oct-2025,C,Comments to follow
+2,AC-GEN-DW-0001,General arrangement,Acme Engineering,AC-T-0005,D1,15-Oct-2025,,,Open,Acme,J. Doe,NO COMMENTS,10/30/2025,LT-AC-HC-25-010,1-Nov-25,,20-Nov-2025,B,
+3,AC-GEN-DW-0001,General arrangement (revised),Acme Engineering,AC-T-0009,00,2-Dec-2025,,,Open,Client,J. Doe,NO COMMENTS,12/12/2025,LT-AC-HC-25-020,14-Dec-25,,46010,A,
+4,AC-GEN-DW-0001,General arrangement,Acme Engineering,AC-T-0012,1,10-Jan-2026,,,Closed,,J. Doe,NO COMMENTS,1/20/2026,LT-AC-HC-26-002,22-Jan-26,,5-Feb-2026,A,Approved
+5,"	AC-PRO-DS-0002",Process datasheet,Acme Engineering,"	AC-T-0001",C1,3-Sep-2025,,,Open,Acme,"J. Doe
+M. Ray
+K. Lee","COMMENTED
+NO COMMENTS
+NOT YET",9/25/2025,LT-AC-HC-25-001,22-Sep-25,"LT-HC-25-105
+C0
+10-27-25",27-Oct-2025,C,
+6,AC-PRO-DS-0002,Process datasheet,Acme Engineering,AC-T-0006,C1,20-Oct-2025,,,Open,Acme,M. Ray,NO COMMENTS,11/2/2025,,,,,,
+7,AC-MEC-SP-0003,Pump specification,Acme Engineering,AC-T-0002,D0,10-Sep-2025,,#N/A,Open,Acme,,#VALUE!,#N/A,,,,,,
+8,AC-MEC-SP-0003,Pump specification,Acme Engineering,AC-T-0007_R,D1,25-Oct-2025,,,Open,Client,K. Lee,APPROVED,11/5/2025,#N/A,7-Nov-25,,21-Nov-2025,B,FALSE
+9,AC-ELE-LS-0004,Load schedule,Acme Engineering,,D0,15-Sep-2025,N\A,,Open,Acme,J. Doe,COMMENTED,9/30/2025,,,,,,
+10,AC-ELE-LS-0004,Load schedule,Acme Engineering,AC-T-0003,,18-Sep-2025,,,Open,Acme,,,,,,,,,
+11,TQ-AC-0001,Technical query on pumps,Zenith Partners,AC-T-0004,0,20-Sep-2025,,#N/A,Open,Client,K. Lee,NO COMMENTS,9/28/2025,LT-AC-HC-25-005,30-Sep-25,,15-Oct-2025,E,
+12,CRS_AC-GEN-DW-0001_D0,Comment response sheet,Acme Engineering,AC-T-0005,A,15-Oct-2025,,,Open,Acme,,,,,,,,,
+13,RFC-AC-0002,Request for change,Acme Engineering,AC-T-0010,0,5-Dec-2025,,,Open,Acme,,,,,,,,,
+14,,Row without a document number,Acme Engineering,AC-T-0010,D0,5-Dec-2025,,,Open,,,,,,,,,,
+15,AC-CIV-DW-0005,Foundation plan,Acme Engineering,AC-T-0011,D0,-,,,Open,Acme,,,,,,,,,
+16,AC-CIV-DW-0006,Pile layout,Acme Engineering,AC-T-0013,D0,30-Aug-2026,,,Open,Acme,J. Doe,COMMENTED,12-Sep,,,,,,
+17,AC-INS-IL-0007,Instrument index,Acme Engineering,AC-T-0014,0,10-Nov-2025,,,Closed,,K. Lee,NO COMMENTS,11/20/2025,,,,,,No client review
+18,AC-PIP-DW-0008,PIP-DW document 1,Acme Engineering,AC-T-0020,D0,5-Feb-2026,,-5,Open,Acme,J. Doe,COMMENTED,2/15/2026,LT-AC-HC-26-010,15-Feb-26,,17-Feb-2026,C,
+19,AC-PIP-DW-0008,PIP-DW document 1,Acme Engineering,AC-T-0021,D1,5-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/14/2026,LT-AC-HC-26-040,15-Apr-26,,19-Apr-2026,B,
+20,AC-STR-CA-0009,STR-CA document 2,Acme Engineering,AC-T-0022,D0,6-Feb-2026,,-4,Open,Acme,J. Doe,COMMENTED,2/16/2026,LT-AC-HC-26-011,16-Feb-26,,18-Feb-2026,C,
+21,AC-STR-CA-0009,STR-CA document 2,Acme Engineering,AC-T-0023,D1,6-Apr-2026,,,Closed,,J. Doe,NO COMMENTS,4/15/2026,LT-AC-HC-26-041,16-Apr-26,,20-Apr-2026,A,
+22,AC-HVA-SP-0010,HVA-SP document 3,Acme Engineering,AC-T-0024,D0,7-Feb-2026,,-3,Open,Acme,J. Doe,COMMENTED,2/17/2026,LT-AC-HC-26-012,17-Feb-26,,19-Feb-2026,C,
+23,AC-HVA-SP-0010,HVA-SP document 3,Acme Engineering,AC-T-0025,D1,7-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/16/2026,LT-AC-HC-26-042,17-Apr-26,,21-Apr-2026,B,
+24,AC-TEL-BD-0011,TEL-BD document 4,Acme Engineering,AC-T-0026,D0,8-Feb-2026,,-2,Open,Acme,J. Doe,COMMENTED,2/18/2026,LT-AC-HC-26-013,18-Feb-26,,45994,C,
+25,AC-TEL-BD-0011,TEL-BD document 4,Acme Engineering,AC-T-0027,D1,8-Apr-2026,,,Closed,,J. Doe,NO COMMENTS,4/17/2026,LT-AC-HC-26-043,18-Apr-26,,22-Apr-2026,A,
+26,AC-FIR-LS-0012,FIR-LS document 5,Acme Engineering,AC-T-0028,D0,9-Feb-2026,,-1,Open,Acme,J. Doe,COMMENTED,2/19/2026,LT-AC-HC-26-014,19-Feb-26,,21-Feb-2026,C,
+27,AC-FIR-LS-0012,FIR-LS document 5,Acme Engineering,AC-T-0029,D1,9-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/18/2026,LT-AC-HC-26-044,19-Apr-26,,23-Apr-2026,B,
+28,AC-ARC-DW-0013,ARC-DW document 6,Acme Engineering,AC-T-0030,D0,10-Feb-2026,,0,Open,Acme,J. Doe,COMMENTED,2/20/2026,LT-AC-HC-26-015,20-Feb-26,,22-Feb-2026,C,
+29,AC-ARC-DW-0013,ARC-DW document 6,Acme Engineering,AC-T-0031,D1,10-Apr-2026,,,Closed,,J. Doe,NO COMMENTS,4/19/2026,LT-AC-HC-26-045,20-Apr-26,,24-Apr-2026,A,
+30,AC-SAF-RP-0014,SAF-RP document 7,Acme Engineering,AC-T-0032,D0,11-Feb-2026,,1,Open,Acme,J. Doe,COMMENTED,2/21/2026,LT-AC-HC-26-016,21-Feb-26,,23-Feb-2026,C,
+31,AC-SAF-RP-0014,SAF-RP document 7,Acme Engineering,AC-T-0033,D1,11-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/20/2026,LT-AC-HC-26-046,21-Apr-26,,25-Apr-2026,B,
+32,AC-QA-PL-0015,QA-PL document 8,Acme Engineering,AC-T-0034,D0,12-Feb-2026,,2,Open,Acme,J. Doe,COMMENTED,2/22/2026,LT-AC-HC-26-017,22-Feb-26,,24-Feb-2026,C,
+33,AC-QA-PL-0015,QA-PL document 8,Acme Engineering,AC-T-0035,D1,12-Apr-2026,,,Closed,,J. Doe,NO COMMENTS,4/21/2026,LT-AC-HC-26-047,22-Apr-26,,26-Apr-2026,A,
+34,AC-COM-PR-0016,COM-PR document 9,Acme Engineering,AC-T-0036,D0,13-Feb-2026,,3,Open,Acme,J. Doe,COMMENTED,2/23/2026,LT-AC-HC-26-018,23-Feb-26,,25-Feb-2026,C,
+35,AC-COM-PR-0016,COM-PR document 9,Acme Engineering,AC-T-0037,D1,13-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/22/2026,LT-AC-HC-26-048,23-Apr-26,,27-Apr-2026,B,
+36,AC-MAT-RQ-0017,MAT-RQ document 10,Acme Engineering,AC-T-0038,D0,14-Feb-2026,,4,Open,Acme,J. Doe,COMMENTED,2/24/2026,LT-AC-HC-26-019,24-Feb-26,,26-Feb-2026,C,
+37,AC-MAT-RQ-0017,MAT-RQ document 10,Acme Engineering,AC-T-0039,D1,14-Apr-2026,,,Closed,,J. Doe,NO COMMENTS,4/23/2026,LT-AC-HC-26-049,24-Apr-26,,28-Apr-2026,A,
+38,AC-PRO-PF-0018,PRO-PF document 11,Acme Engineering,AC-T-0040,D0,15-Feb-2026,,5,Open,Acme,J. Doe,COMMENTED,2/25/2026,LT-AC-HC-26-020,25-Feb-26,,27-Feb-2026,C,
+39,AC-PRO-PF-0018,PRO-PF document 11,Acme Engineering,AC-T-0041,D1,15-Apr-2026,,,Open,,J. Doe,NO COMMENTS,4/24/2026,LT-AC-HC-26-050,25-Apr-26,,29-Apr-2026,B,
+,,,,,,,,,,,,,,,,,,,
