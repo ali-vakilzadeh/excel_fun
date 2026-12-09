@@ -118,7 +118,7 @@ test("apply: records valid and migrated, revisions in order with purposes, notes
   const sp = docByNo(db, "AC-MEC-SP-0003");
   assert.ok(revsOf(db, sp).some((r) => r.note.indexOf('** Duration: "#N/A"') >= 0));
   // a misfit letter number gets a made-up number and its text in the notes
-  assert.ok(db.transmittals.some((t) => t.toId === "p_B" && t.notes.indexOf('** Client LTR. NO.: "#N/A"') >= 0 && /^TR-OUT-\d{4}$/.test(t.number)));
+  assert.ok(db.transmittals.some((t) => t.toId === "p_B" && t.notes.indexOf('** Number: "#N/A"') >= 0 && /^TR-OUT-\d{4}$/.test(t.number)));
 
   // sent to A: one TR-OUT to A per TR-IN with the migration note; every return is forwarded
   const trIn = db.transmittals.filter((t) => t.direction === "in");

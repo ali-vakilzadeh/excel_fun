@@ -255,6 +255,8 @@
       if (what === "misfit (**)") counts.misfits++;
     }
     function misfitLine(c, text) { return "** " + label(c) + ': "' + text + '"'; }
+    // On a transmittal the misfit is its own number; the spec fixes the label: '** Number: "#N/A"'.
+    function numberMisfit(text) { return '** Number: "' + text + '"'; }
     function leaveOut(R, cols, reason) {
       cols.forEach(function (c) {
         var cl = cellOf(R, c);
@@ -584,7 +586,7 @@
       var tk = num ? "in|" + up(num) : "in?|" + R.receipt + "|" + doc.originatorId;
       var tr = trOf(tk, "in", num, R.receipt, doc.originatorId, ctrl.id, R);
       bad.forEach(function (cl) {
-        tr.notes.push(misfitLine(one["sub.trInNumber"], cl.text));
+        tr.notes.push(numberMisfit(cl.text));
         rep(R, "misfit (**)", one["sub.trInNumber"], cl.text, "(made-up number)", "not a transmittal number");
       });
       if (tr.date !== R.receipt) {
@@ -616,7 +618,7 @@
           var lnum = numberOf(R, lc, lbad, usedIn);
           letter = trOf(lnum ? "b|" + up(lnum) : "b?|" + ld, "b", lnum, ld, ctrl.id, clientId, R);
           lbad.forEach(function (cl) {
-            letter.notes.push(misfitLine(lc, cl.text));
+            letter.notes.push(numberMisfit(cl.text));
             rep(R, "misfit (**)", lc, cl.text, "(made-up number)", usedIn[up(cl.text)] ? "the number is already an incoming transmittal" : "not a letter number");
           });
           if (letter.date !== ld) {

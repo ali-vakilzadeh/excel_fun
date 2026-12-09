@@ -392,8 +392,11 @@ test("importMdr: DCC only, once, only on a project with no history, fatal profil
   const g = fixture();
   clearHistory(g.db);
   g.db.settings.mdlImportedAt = "2026-03-01";
+  const area = g.M.addCustomField(g.db, { label: "Area", type: "text" });
+  g.M.update(g.db, "documents", g.d.new1.id, { custom: { [area.id]: "North" } });
   g.O.run(g.db, U.dcc, "importMdr", mdrArgs(g), CTX);
   assert.equal(g.db.settings.mdrImportedAt, TODAY);
+  assert.equal(g.M.findDocByNo(g.db, "V1-NEW").custom[area.id], "North", "a custom value the MDR does not map is kept");
 
   // bad args and a fatal profile
   const h = fixture();
