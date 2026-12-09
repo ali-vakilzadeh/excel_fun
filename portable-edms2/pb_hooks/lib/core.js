@@ -2,6 +2,7 @@
 // Hook VMs are pooled and globalThis.EDMS survives between requests: never subscribe to EDMS.bus here.
 // Dependency order; io/import.js before core/ops.js (ops.importMdl uses EDMS.importer).
 const FILES = [
+  "core/version.js",
   "core/ns.js",
   "core/model.js",
   "core/numbering.js",

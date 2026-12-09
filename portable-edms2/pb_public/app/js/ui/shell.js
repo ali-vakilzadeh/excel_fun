@@ -1,4 +1,4 @@
-// Shell: header (project name, who is logged in, Change PIN, Log out, save status, the
+// Shell: header (project name, who is logged in, Change PIN, About, Log out, save status, the
 // 'New changes - Reload' flag), the error banner, the tab bar (tabs per role), view switching
 // and the error dialog. DOM is touched only inside functions, so the file loads in Node.
 (function (g) {
@@ -66,24 +66,49 @@
     });
   }
 
+  // The header's buttons after the user's name, in order (no DOM: the tests read it).
+  function headerButtons(s) {
+    if (!s || !s.user) return [];
+    return [
+      { id: "btn-pin", label: "Change PIN", cls: "btn", run: function () { return ui.login.changePin(false); } },
+      { id: "btn-about", label: "About", cls: "btn btn-small", run: showAbout },
+      { id: "btn-logout", label: "Log out", cls: "btn", run: function () { return app().logout(); } }
+    ];
+  }
+
+  function aboutText(v, projectName) {
+    v = v || {};
+    return ["PortableEDMS " + (v.codename || "") + " - version " + (v.text || ""),
+      "Project: " + (projectName || "Untitled project")];
+  }
+
+  function showAbout() {
+    var s = st();
+    ui.modal({
+      title: "About",
+      body: ui.h("div", { class: "about-body" }, aboutText(EDMS.appVersion, s.db && s.db.settings.projectName)
+        .map(function (l) { return ui.h("p", null, l); })),
+      actions: [{ label: "Close", primary: true }],
+      message: true
+    });
+  }
+
   function renderHeader() {
     var h = ui.h, s = st(), hdr = $("hdr");
     if (!hdr) return;
     g.document.body.setAttribute("data-mode", s.mode || "read");
     g.document.body.setAttribute("data-role", s.user ? s.user.role : "");
     var buttons = [];
-    if (s.user) {
-      if (s.stale) {
-        buttons.push(h("button", { type: "button", class: "btn btn-stale", id: "btn-reload",
-          title: "Someone saved changes while you had a form open",
-          onclick: function (e) { runAction(e.currentTarget, app().reload); } }, "New changes – Reload"));
-      }
-      buttons.push(h("span", { class: "who", id: "who" }, (s.user.name || s.user.username) + " · " + roleLabel(s.user.role)));
-      buttons.push(h("button", { type: "button", class: "btn", id: "btn-pin",
-        onclick: function (e) { runAction(e.currentTarget, function () { return ui.login.changePin(false); }); } }, "Change PIN"));
-      buttons.push(h("button", { type: "button", class: "btn", id: "btn-logout",
-        onclick: function (e) { runAction(e.currentTarget, app().logout); } }, "Log out"));
+    if (s.user && s.stale) {
+      buttons.push(h("button", { type: "button", class: "btn btn-stale", id: "btn-reload",
+        title: "Someone saved changes while you had a form open",
+        onclick: function (e) { runAction(e.currentTarget, app().reload); } }, "New changes – Reload"));
     }
+    if (s.user) buttons.push(h("span", { class: "who", id: "who" }, (s.user.name || s.user.username) + " · " + roleLabel(s.user.role)));
+    headerButtons(s).forEach(function (b) {
+      buttons.push(h("button", { type: "button", class: b.cls, id: b.id,
+        onclick: function (e) { runAction(e.currentTarget, b.run); } }, b.label));
+    });
     ui.clear(hdr);
     hdr.appendChild(h("div", { class: "hdr-title" },
       h("span", { class: "brand" }, "PortableEDMS"),
@@ -186,7 +211,7 @@
   } });
 
   ui.shell = {
-    ROLE_LABEL: ROLE_LABEL, roleLabel: roleLabel, tabVisible: tabVisible,
+    ROLE_LABEL: ROLE_LABEL, roleLabel: roleLabel, tabVisible: tabVisible, headerButtons: headerButtons, aboutText: aboutText,
     mount: mount, start: start, showTab: showTab, refresh: scheduleRefresh,
     showMessage: showMessage, errorBanner: ui.errorBanner,
     visibleTabs: function () { return visibleTabs().map(function (t) { return t.id; }); },

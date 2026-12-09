@@ -82,6 +82,14 @@ chromeTest("e2e: vendor, reviewers and DCC through the UI", { timeout: 300000, s
     // ---- vendor1 lands on the dashboard, ticks E2E-001 and sends it with a real PDF ------------
     const v1 = await open("vendor1", "4831");
     await v1.waitFor(selected("dashboard"));
+    // About: the code name and version, then Close.
+    await v1.click("#btn-about");
+    await v1.waitFor("document.querySelector('.overlay .modal')");
+    const about = await v1.eval("document.querySelector('.overlay .modal').textContent");
+    assert.match(about, /Zoha/);
+    assert.match(about, /version 1\.1/i);
+    await v1.run("await t.click('Close', t.modal());");
+    await v1.waitFor(noModal);
     await tick(v1, "ball", "E2E-001");
     await v1.click("[data-action=compose]");
     await v1.waitFor("document.querySelector('form[data-kind=submit] table.compose-items')");

@@ -23,6 +23,7 @@ and how far the project has come.
 12. [Troubleshooting](#12-troubleshooting)
 13. [Acceptance check on the host PC](#13-acceptance-check-on-the-host-pc)
 14. [For developers](#14-for-developers)
+15. [Versions](#15-versions)
 
 ## 1. What it is
 
@@ -256,7 +257,8 @@ migration has run, neither import can run again.
   ![Login](docs/images/login.png)
 
 - The first login with 0000 asks you to choose your own PIN (not 0000) before anything else.
-  **Change PIN** in the header changes it later; **Log out** is next to it. A login lasts 12 hours.
+  **Change PIN** in the header changes it later; **About** shows the version; **Log out** is next
+  to it. A login lasts 12 hours.
 - The header shows who you are and your role. Each role lands on its own page: My dashboard for
   most roles, the Admin tab for the sys admin.
 - **New changes – Reload** appears when someone else saved a change while you have a form open.
@@ -570,3 +572,16 @@ The automated tests cannot check the real network. Before daily use, check these
   `EDMS_REQUIRE_SERVER=1` and `EDMS_REQUIRE_CHROME=1` are set.
 - `node portable-edms2/tools/screenshots.js` runs a demo project on a temporary server and
   writes the pictures in `docs/images/`.
+
+## 15. Versions
+
+The code name is **Zoha**; the major version is 1. Each planned change raises the minor number by
+one. The **About** button in the header shows the version and the project name.
+
+| Version | What it added |
+|---------|---------------|
+| 1.0 Zoha | PortableEDMS 2, as built up to the acceptance check (sections 1-14) |
+| 1.1 Zoha | MDR migration: bringing in an existing document log (section 3.3) |
+
+`pb_public/app/js/core/version.js` is the only place the version is set; the browser and the
+server both load it.

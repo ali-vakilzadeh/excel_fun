@@ -499,7 +499,7 @@
     {
       "id": "MI3",
       "title": "Screens: notes in the panel, the wizard, e2e, README, About 1.1",
-      "status": "in-progress",
+      "status": "awaiting-user",
       "sessionBudget": "full session",
       "dependsOn": [
         "MI2"
@@ -517,7 +517,12 @@
         "Ruling: new review-result codes added in step 3 go to the end of the worst-first rank if they approve, else to the top; the DCC reorders with Up/Down — cost if wrong: a multi-code cell keeps a different code until reordered.",
         "T3.3: e2e-mdr.test.js (dcc1 MDR mode, fixture 40 rows, mapping/value/originator edits, dry run, report CSV, import with before-import snapshot, reload: tab gone, misfit note in panel, vendor1 sees returns, no console errors) passes in 28 s. screenshots.js adds docs/images/dcc-mdr-import.png; dcc-import.png re-shot with the mode switch; preview.html untouched. README 3.3 'MDR migration' added and 3.2's Import-tab line updated; MI3 manual lines appended to WP8. Full gate 391/391.",
         "Ruling (T3.3): fixed a dry-run report line without a Doc No ('Row 5 : ...' read 'Row 5 undefined'-style); now 'Row 5: ...' - cost if wrong: none, display only.",
-        "Ruling (T3.3): README places the migration as section 3.3 under First-time setup, not a new top-level section, so the Contents numbering is unchanged - cost if wrong: harder to find from the Contents list."
+        "Ruling (T3.3): README places the migration as section 3.3 under First-time setup, not a new top-level section, so the Contents numbering is unchanged - cost if wrong: harder to find from the Contents list.",
+        "T3.4: core/version.js sets EDMS.appVersion {major 1, minor 1, codename Zoha, text '1.1'}; loaded first in core.js FILES and index.html (preview.html untouched). Header About button (btn btn-small, before Log out, every logged-in role) opens a modal: 'PortableEDMS Zoha - version 1.1' and 'Project: <name>', Close. README section 15 Versions and an About mention in section 4. shell.test +2 (RED: version.js missing, then GREEN); e2e-roles: vendor1 opens About, sees Zoha and version 1.1, Close dismisses it (checked to fail with the code name changed). Full gate 393/393 with EDMS_REQUIRE_SERVER=1 and EDMS_REQUIRE_CHROME=1.",
+        "Ruling (T3.4): the brief spells the version 'version 1.1' in aboutText and 'Version 1.1' in the e2e; the dialog shows aboutText's lines and the e2e matches case-insensitively - cost if wrong: one capital letter in the dialog.",
+        "Ruling (T3.4): shell.js exposes headerButtons(state) (the Change PIN / About / Log out specs) so the Node test can check the order without a DOM; renderHeader builds the buttons from it - cost if wrong: none, same buttons and ids.",
+        "Ruling (T3.4): edms.css needed no change (the About button uses the existing btn btn-small and the dialog the existing modal) - cost if wrong: none.",
+        "MI3 implementation done: T3.1-T3.4 committed, full gate 393/393. Status awaiting-user: the owner runs the migration on the real MDR file (dry run, report, import, spot-check, and the before-import snapshot restore if needed). Whole-branch review of MI1-MI3 not yet run: offered to the owner."
       ],
       "goal": "The DCC can run the migration from the Import tab, read the report, and see and edit '**' notes in the document panel.",
       "tasks": [
@@ -685,7 +690,7 @@
         {
           "id": "T3.4",
           "title": "Version 1.1 'Zoha' and the About button",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "create": [
               "pb_public/app/js/core/version.js"

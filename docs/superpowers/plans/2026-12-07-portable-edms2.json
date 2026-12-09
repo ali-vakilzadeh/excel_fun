@@ -1891,7 +1891,8 @@
      "Manual (MI3): new review-result codes added in the wizard go to the end of the worst-first order if they approve, else to the top; Up/Down reorders them.",
      "Manual (MI3): when the project has exactly one possible originator, the wizard chooses it as the default originator.",
      "Manual (MI3): default date fallbacks - a blank receipt date leaves the submission out (reported), blank revision, sent-to-A and letter dates take the receipt date, a blank return date means no comment sheet, the forward date is the later return date.",
-     "Manual (MI3): the Snapshots list names the migration's snapshot 'Before the MDR migration'."
+     "Manual (MI3): the Snapshots list names the migration's snapshot 'Before the MDR migration'.",
+     "Manual (MI3/T3.4): versions - code name Zoha, major 1, each planned change raises the minor by one; 1.0 = PortableEDMS2 up to WP8, 1.1 = MDR migration. The About button in the header (every role) shows the version and project name; core/version.js is the only place it is set."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [
