@@ -377,3 +377,17 @@ test("v2: party codes are never Windows reserved names (they become folder names
   assert.equal(M.add(db, "parties", { name: "Conveyors", code: "CONV", kind: "originator" }).code, "CONV");
   assert.deepStrictEqual(plain(M.validateDb(db)), []);
 });
+
+test("MI1: revisions get note '' by default; a migrated flag is kept through update and validateDb", () => {
+  const { M, db } = fresh();
+  const doc = M.add(db, "documents", { docNo: "DOC-001", title: "Plot plan", migrated: true });
+  const rev = M.add(db, "revisions", { docId: doc.id, rev: "A", date: "2026-11-01" });
+  assert.equal(rev.note, "");
+  const r2 = M.add(db, "revisions", { docId: doc.id, rev: "B", date: "2026-11-02", migrated: true, note: "Rev.: B" });
+  M.update(db, "revisions", r2.id, { purpose: "" });
+  assert.equal(M.get(db, "revisions", r2.id).migrated, true);
+  assert.equal(M.get(db, "revisions", r2.id).note, "Rev.: B");
+  M.update(db, "documents", doc.id, { title: "Plot plan 2" });
+  assert.equal(M.get(db, "documents", doc.id).migrated, true);
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});

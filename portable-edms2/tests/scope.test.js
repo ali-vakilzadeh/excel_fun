@@ -201,3 +201,44 @@ test("readers of the whole project never receive runtime (__) fields", () => {
   const out = E.scope.forUser(db, U.dcc);
   assert.deepStrictEqual(Object.keys(out).filter((k) => k.startsWith("__")), []);
 });
+
+// MI1: records made by the MDR migration count as already circulated for the vendor.
+function migratedFixture() {
+  const E = load(FILES);
+  const M = E.model;
+  const db = M.createEmptyDb("P");
+  M.add(db, "parties", { id: "p_V1", name: "Alpha Vendor", kind: "originator", code: "V1" });
+  const d1 = M.add(db, "documents", { docNo: "V1-001", title: "Migrated doc", originatorId: "p_V1", migrated: true });
+  const d2 = M.add(db, "documents", { docNo: "V1-002", title: "Live doc", originatorId: "p_V1" });
+  const r1 = M.add(db, "revisions", { docId: d1.id, rev: "A", date: "2026-01-01", migrated: true });
+  const r2 = M.add(db, "revisions", { docId: d2.id, rev: "A", date: "2026-01-01" });
+  const outM = M.add(db, "transmittals", { number: "TR-M-1", direction: "out", date: "2026-01-02", toId: "p_A", migrated: true,
+    notes: "Created by the MDR migration", items: [{ docId: d1.id, revId: r1.id }] });
+  const outL = M.add(db, "transmittals", { number: "TR-L-1", direction: "out", date: "2026-01-02", toId: "p_A",
+    notes: "live cover notes", items: [{ docId: d2.id, revId: r2.id }] });
+  const inM = M.add(db, "transmittals", { number: "TR-M-2", direction: "in", date: "2026-01-05", fromId: "p_A", migrated: true,
+    notes: "Created by the MDR migration", items: [{ docId: d1.id, revId: r1.id }] });
+  const inL = M.add(db, "transmittals", { number: "TR-L-2", direction: "in", date: "2026-01-05", fromId: "p_A",
+    items: [{ docId: d2.id, revId: r2.id }] });
+  const cM = M.add(db, "commentSheets", { docId: d1.id, revId: r1.id, reviewer: "A", result: "CM", date: "2026-01-05", trId: inM.id, migrated: true });
+  const cL = M.add(db, "commentSheets", { docId: d2.id, revId: r2.id, reviewer: "A", result: "CM", date: "2026-01-05", trId: inL.id });
+  return { E, db, ids: { outM: outM.id, outL: outL.id, inM: inM.id, inL: inL.id, cM: cM.id, cL: cL.id } };
+}
+
+test("MI1: a vendor sees migrated comment sheets and migrated returns without a forward; live ones still wait", () => {
+  const { E, db, ids } = migratedFixture();
+  const v = E.scope.forUser(db, U.vendor1);
+  const crs = v.commentSheets.map((c) => c.id);
+  assert.ok(crs.includes(ids.cM), "migrated sheet released");
+  assert.ok(!crs.includes(ids.cL), "live sheet still waits for a forward");
+  const trs = v.transmittals.map((t) => t.id);
+  assert.ok(trs.includes(ids.inM), "migrated return shown");
+  assert.ok(!trs.includes(ids.inL), "live return hidden");
+});
+
+test("MI1: a migrated TR-OUT to a reviewer keeps its notes for the vendor; a live one hides them", () => {
+  const { E, db, ids } = migratedFixture();
+  const v = E.scope.forUser(db, U.vendor1);
+  assert.equal(v.transmittals.find((t) => t.id === ids.outM).notes, "Created by the MDR migration");
+  assert.equal(v.transmittals.find((t) => t.id === ids.outL).notes, null);
+});

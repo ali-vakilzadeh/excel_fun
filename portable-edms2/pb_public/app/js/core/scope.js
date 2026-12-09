@@ -17,12 +17,16 @@
   // Readers of the whole project get a deep copy without runtime fields (any key starting '__').
   // A vendor (and any unknown role) gets a copy built only from what is known to be theirs or
   // needed: its own documents and their revisions; transmittals carrying one of them, trimmed to
-  // those items (a reviewer's return only for items whose comments were forwarded), with file and
-  // notes hidden unless the vendor sent or received it, and counterparties other than the
-  // controller, the reviewers and itself hidden; comment sheets on its documents once forwarded;
+  // those items (a reviewer's return only for items whose comments were forwarded, or a migrated
+  // return), with file and notes hidden unless the vendor sent or received it (a migrated
+  // transmittal keeps its notes), and counterparties other than the
+  // controller, the reviewers and itself hidden; comment sheets on its documents once forwarded
+  // (or made by the MDR migration);
   // reply sheets on its documents; its own addition requests; the settings the app knows, with
   // parties trimmed to itself, the controller and the reviewers.
   // Unknown top-level keys, settings keys and collections are dropped.
+  function isReleased(c) { return !!c.forwardedTrId || c.migrated === true; }
+
   function forUser(db, user) {
     if (EDMS.roles.readsAll(user)) {
       var all = {};
@@ -57,11 +61,12 @@
       transmittals: function () {
         // A transmittal that came in from someone else (a reviewer's return) shows a document only
         // once the DCC has forwarded a comment sheet of that return on it (owner's ruling, WP8).
+        // Records made by the MDR migration count as already circulated (advanced importer).
         var released = Object.create(null);
         list("commentSheets").forEach(function (c) {
-          if (c.trId && c.forwardedTrId && mine(c)) released[c.trId + "|" + c.docId + "|" + c.revId] = true;
+          if (c.trId && isReleased(c) && mine(c)) released[c.trId + "|" + c.docId + "|" + c.revId] = true;
         });
-        function shown(t, it) { return t.direction !== "in" || t.fromId === me || !!released[t.id + "|" + it.docId + "|" + it.revId]; }
+        function shown(t, it) { return t.direction !== "in" || t.fromId === me || t.migrated === true || !!released[t.id + "|" + it.docId + "|" + it.revId]; }
         var out = [];
         list("transmittals").forEach(function (t) {
           var items = (t.items || []).filter(function (it) { return mine(it) && shown(t, it); })
@@ -69,14 +74,14 @@
           if (!items.length) return;
           var o = pick(t, TR_FIELDS);
           o.items = items;
-          if (t.fromId !== me && t.toId !== me) { o.file = null; o.notes = null; }
+          if (t.fromId !== me && t.toId !== me) { o.file = null; if (t.migrated !== true) o.notes = null; }
           if (o.fromId && !known[o.fromId]) o.fromId = null;
           if (o.toId && !known[o.toId]) o.toId = null;
           out.push(o);
         });
         return out;
       },
-      commentSheets: function () { return list("commentSheets").filter(function (c) { return mine(c) && !!c.forwardedTrId; }).map(copy); },
+      commentSheets: function () { return list("commentSheets").filter(function (c) { return mine(c) && isReleased(c); }).map(copy); },
       replySheets: function () { return list("replySheets").filter(mine).map(copy); },
       additionRequests: function () { return list("additionRequests").filter(function (a) { return !!me && a.partyId === me; }).map(copy); }
     };

@@ -401,6 +401,7 @@
       if (typeof r.rev === "string") r.rev = r.rev.trim();
       if (r.purpose == null) r.purpose = "";
       if (r.trInId === undefined) r.trInId = null;
+      if (r.note == null) r.note = "";
     } else if (name === "transmittals") {
       if (r.fromId === undefined) r.fromId = null;
       if (r.toId === undefined) r.toId = null;
