@@ -246,8 +246,8 @@ migration has run, neither import can run again.
 - Imported history counts as already circulated: vendors see all of their imported revisions,
   notes and returns at once. The "hidden until forwarded" rule applies only to returns made
   after the migration.
-- The activity log gets one line for the whole migration (counts and snapshot name), not one per
-  record.
+- The activity log gets two lines: the snapshot taken before the migration, and one line for the
+  whole migration (counts and snapshot name). There is no line per imported record.
 
 ## 4. Logging in and working
 

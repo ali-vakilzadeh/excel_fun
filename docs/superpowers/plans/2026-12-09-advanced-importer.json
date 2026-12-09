@@ -522,7 +522,12 @@
         "Ruling (T3.4): the brief spells the version 'version 1.1' in aboutText and 'Version 1.1' in the e2e; the dialog shows aboutText's lines and the e2e matches case-insensitively - cost if wrong: one capital letter in the dialog.",
         "Ruling (T3.4): shell.js exposes headerButtons(state) (the Change PIN / About / Log out specs) so the Node test can check the order without a DOM; renderHeader builds the buttons from it - cost if wrong: none, same buttons and ids.",
         "Ruling (T3.4): edms.css needed no change (the About button uses the existing btn btn-small and the dialog the existing modal) - cost if wrong: none.",
-        "MI3 implementation done: T3.1-T3.4 committed, full gate 393/393. Status awaiting-user: the owner runs the migration on the real MDR file (dry run, report, import, spot-check, and the before-import snapshot restore if needed). Whole-branch review of MI1-MI3 not yet run: offered to the owner."
+        "MI3 implementation done: T3.1-T3.4 committed, full gate 393/393. Status awaiting-user: the owner runs the migration on the real MDR file (dry run, report, import, spot-check, and the before-import snapshot restore if needed). Whole-branch review of MI1-MI3 not yet run: offered to the owner.",
+        "Final review: self-review (MI3 only, no fresh agent - agents run only when the owner asks). Checked every loader of the shared core: only core.js and index.html load shell.js in the app; tests load version.js where they test it; build-preview strips scripts, so it needs no change. Checked the README 3.3 claims against the code: encoding and separator have an automatic setting; a letter to B only with a letter number or date; the forward date falls back to the later return date; importMdl refuses after the migration (mdlImportedAt set); the activity log has the snapshot line plus one migration line - the README said one line and is fixed. The whole-branch fresh review of MI1-MI3 has not run.",
+        "Final: minor (deferred): after switching to MDR mode following a plain MDL import, the DCC cannot switch back to see the MDL result (until reload it is gone).",
+        "Final: minor (deferred): a left-out row gives one report line per non-blank cell (MI1 planner behaviour), so a long report for a few bad rows.",
+        "Final: minor (deferred): the header screenshots (vendor-dashboard.png and the others) predate the About button; regenerating them also rewrites preview.html, which is off limits here.",
+        "Final: minor (deferred): the 'Row N:' display fix for report lines without a Doc No has no test of its own."
       ],
       "goal": "The DCC can run the migration from the Import tab, read the report, and see and edit '**' notes in the document panel.",
       "tasks": [
