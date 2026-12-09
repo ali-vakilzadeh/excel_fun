@@ -1,6 +1,6 @@
 # PortableEDMS2 — Advanced importer (MDR migration) — design
 
-Date: 2026-12-09 · Status: draft, awaiting the owner's approval · Folder: `portable-edms2/`
+Date: 2026-12-09 · Status: all choices approved by the owner 2026-12-09 · Folder: `portable-edms2/`
 
 ## 1. Intent
 
@@ -183,7 +183,14 @@ Every column gets one target. The suggestions come from header aliases; the DCC 
 - Originator: a pick-list of the originator parties and the review agent's party. The plain importer's rules apply.
   - This default is required.
   - A mapped Originator cell that names no such party (a typo, or the client on a TQ row) does not stop the import. The row takes the default, gets `** Originator: "<text>"` in the revision note, and is listed in the report. *(my call: this follows the "everything goes in" ruling)*
-- Class, Final status, Issue purpose: one value each, or blank.
+- Class and Final status: one value each, or blank.
+- Issue purpose, when no column is mapped to it: **taken from the revision code** (owner, 2026-12-09). Step 3 lists every revision code found, with a pre-filled purpose, and the DCC can change any of them:
+  - `D` followed by digits → IFR;
+  - `C` followed by digits → IFA;
+  - digits only (0, 00, 1, 01, 02…) → AFC;
+  - any other code → blank, listed in the report.
+
+  Only codes found in the purpose list are offered. This keeps progress meaningful after the migration.
 - Each date fallback: "same as receipt date", "same as another mapped date", or "leave the record out".
 - The "sent to A" switch.
 
@@ -276,7 +283,8 @@ The rows are processed in file order, grouped by document.
 
 **Refuses:**
 
-- `MDL_DONE` if `mdlImportedAt` is set.
+- `MDL_DONE` if the **MDR migration** already ran (a new `settings.mdrImportedAt`). A plain MDL import before it is allowed (owner, 2026-12-09): `NOT_EMPTY` is the real guard, and the migration then updates the existing documents.
+  - The Import tab stays visible to the DCC, offering only the MDR migration, while there are no revisions and no transmittals. Once either import adds history, or the migration runs, it hides.
 - `NOT_EMPTY` if any revision or transmittal exists. Existing documents (added by hand) are allowed and get **updated**, as the plain import does.
 - `BAD_VALUE` for a profile that does not parse.
 - A **fatal** plan error:
@@ -314,7 +322,7 @@ Row problems never refuse; they go into the report.
   - after apply, `status.all` gives the expected state for chosen documents.
 - **`ops-journal.test.js` case** for `importMdr`.
 - **Server test:**
-  - the op refuses `MDL_DONE` and `NOT_EMPTY`;
+  - the op refuses `MDL_DONE` and `NOT_EMPTY`, and runs after a plain MDL import;
   - the snapshot is taken;
   - a vendor's `/api/edms/db` shows migrated returns even when unforwarded, and hides a new unforwarded return (section 6.4).
 - **Chrome e2e:** the DCC chooses MDR mode, loads the fixture, changes one mapping and one value, downloads the report, imports, and opens a document panel that shows a `**` note.
@@ -336,7 +344,8 @@ Row problems never refuse; they go into the report.
 
 ## 14. Rulings to add to the README / WP8 executionLog
 
-- The MDR migration runs once, into a project with no revisions or transmittals yet. It replaces the plain import, and the Import tab disappears after either one.
+- The MDR migration runs once, into a project with no revisions or transmittals yet. It may follow the plain document-list import, and then updates those documents. The Import tab disappears once the project has history.
+- Without an issue-purpose column, purposes come from the revision codes (D* → IFR, C* → IFA, digits → AFC by default), so progress counts imported work.
 - A snapshot named `before-import-…` is taken first. The sys admin can restore it from the Admin tab to undo the migration.
 - Cells that do not fit are imported with `**` in front, or kept in a note as `** Column: "text"`. Search the register and the panels for `**` to clean up.
 - Made-up transmittals carry the note "Created by the MDR migration".
