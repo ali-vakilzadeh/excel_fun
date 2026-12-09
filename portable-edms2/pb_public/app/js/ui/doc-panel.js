@@ -12,13 +12,14 @@
   // ---- pure helpers (tested in Node) -----------------------------------------------
   function partyName(db, id) { return id ? EDMS.model.partyName(db, id) : ""; }
 
-  // [{revId, rev, date, purpose, events: [{date, type, number, party, result, file}]}], newest revision first.
-  // Records whose revision is unknown are collected under rev null at the end.
+  // [{revId, rev, date, purpose, note, noteRef, events: [{date, type, number, party, result, file, note?, noteRef?}]}],
+  // newest revision first. Records whose revision is unknown are collected under rev null at the end.
+  // noteRef {coll, id, field} names the note a DCC edit changes (transmittals keep theirs in 'notes').
   function timeline(db, docId) {
     var groups = Object.create(null), order = [];
     function group(revId) {
       var key = revId || "";
-      if (!groups[key]) { groups[key] = { revId: revId || null, rev: null, date: null, purpose: "", events: [] }; order.push(key); }
+      if (!groups[key]) { groups[key] = { revId: revId || null, rev: null, date: null, purpose: "", note: "", noteRef: null, events: [] }; order.push(key); }
       return groups[key];
     }
     var trById = Object.create(null);
@@ -30,6 +31,7 @@
       revIds[r.id] = true;
       var gr = group(r.id);
       gr.rev = r.rev; gr.date = r.date; gr.purpose = r.purpose || "";
+      gr.note = r.note || ""; gr.noteRef = { coll: "revisions", id: r.id, field: "note" };
       var tin = r.trInId ? trById[r.trInId] : null;
       var files = Array.isArray(r.files) ? r.files.filter(function (f) { return f && f.path; }) : [];
       gr.events.push({ date: r.date, type: "REV", number: "Rev " + r.rev, party: tin ? partyName(db, tin.fromId) : "", result: r.purpose || "",
@@ -41,14 +43,16 @@
         if (it.docId !== docId) return;
         var out = t.direction === "out";
         revGroup(it.revId).events.push({ date: t.date, type: out ? "TR_OUT" : "TR_IN", number: t.number,
-          party: partyName(db, out ? t.toId : t.fromId), result: t.purpose || "", file: t.file || null });
+          party: partyName(db, out ? t.toId : t.fromId), result: t.purpose || "", file: t.file || null,
+          note: t.notes || "", noteRef: { coll: "transmittals", id: t.id, field: "notes" } });
       });
     });
     var reviewers = db.settings.reviewers;
     db.commentSheets.forEach(function (c) {
       if (c.docId !== docId) return;
       var who = reviewers[c.reviewer] ? reviewers[c.reviewer].name : c.reviewer;
-      revGroup(c.revId).events.push({ date: c.date, type: "CRS", number: c.number, party: who || "", result: c.result || "", file: c.file || null });
+      revGroup(c.revId).events.push({ date: c.date, type: "CRS", number: c.number, party: who || "", result: c.result || "", file: c.file || null,
+        note: c.note || "", noteRef: { coll: "commentSheets", id: c.id, field: "note" } });
     });
     var crsNo = Object.create(null);
     db.commentSheets.forEach(function (c) { crsNo[c.id] = c.number; });
@@ -68,6 +72,13 @@
       if (a.revId === null || b.revId === null) return a.revId === null ? (b.revId === null ? 0 : 1) : -1;
       return a.date < b.date ? 1 : a.date > b.date ? -1 : EDMS.util.naturalCompare(b.rev, a.rev);
     });
+  }
+
+  // A note's lines as shown: blank lines dropped; a line starting with '**' is a misfit the
+  // migration kept (spec 6.1), styled so the DCC can find it.
+  function noteLines(text) {
+    return String(text == null ? "" : text).split(/\r\n|\r|\n/).filter(function (l) { return l.trim() !== ""; })
+      .map(function (l) { return { text: l, misfit: /^\s*[*][*]/.test(l) }; });
   }
 
   function timelineCount(tl) {
@@ -162,6 +173,13 @@
     return r;
   }
 
+  // Saves a note (ref from the timeline), based on the text the panel showed.
+  function saveNote(ref, oldText, text) {
+    var patch = {}, base = {};
+    patch[ref.field] = text; base[ref.field] = oldText;
+    return tryOp("record.update", { coll: ref.coll, id: ref.id, patch: patch, base: base });
+  }
+
   // ---- fields --------------------------------------------------------------------------
   function optionList(values, current, blank) {
     var opts = [h("option", { value: "" }, blank || "")];
@@ -227,6 +245,31 @@
     return [" ", ui.fileLink(ev.file, ui.fileTarget(ev.file) ? "file" : null)];
   }
 
+  // The note under a revision or an event; the DCC gets an Edit button (a dialog, so a refresh
+  // cannot replace the text being typed).
+  function noteBlock(note, ref, what) {
+    var lines = noteLines(note);
+    var canEdit = editing() && ref;
+    if (!lines.length && !canEdit) return null;
+    return h("div", { class: "tl-note" },
+      lines.map(function (l) { return h("div", { class: "note-line" + (l.misfit ? " misfit" : "") }, l.text); }),
+      canEdit ? h("button", { type: "button", class: "btn btn-small btn-link", "data-action": "edit-note",
+        onclick: function () { noteDialog(ref, note || "", what); } }, lines.length ? "Edit note" : "Add note") : null);
+  }
+
+  function noteDialog(ref, oldText, what) {
+    var box = h("textarea", { class: "input note-edit", rows: 8, "aria-label": "Note" });
+    box.value = oldText;
+    ui.modal({
+      title: "Note of " + what,
+      body: h("div", null, h("p", { class: "tb-label" }, "Lines starting with ** are values the MDR migration could not place. Remove the ** once the value is fixed."), box),
+      actions: [{ label: "Cancel" }, { label: "Save note", primary: true, onClick: function (closeModal) {
+        if (box.value === oldText) { closeModal(); return; }
+        if (saveNote(ref, oldText, box.value).ok) closeModal();
+      } }]
+    });
+  }
+
   function timelineSection(db, docId) {
     var tl = timeline(db, docId), asOf = st().asOf;
     var list = h("ol", { class: "timeline", "data-count": timelineCount(tl) });
@@ -235,10 +278,12 @@
       var head = gr.revId ? "Rev " + gr.rev + (gr.purpose ? " " + gr.purpose : "") + (gr.date ? ", " + gr.date : "") : "Records without a known revision";
       list.appendChild(h("li", { class: "tl-rev" },
         h("div", { class: "tl-rev-head" }, head),
+        gr.revId ? noteBlock(gr.note, gr.noteRef, "Rev " + gr.rev) : null,
         h("ul", { class: "timeline" }, gr.events.map(function (ev) {
           var parts = [ev.date, ev.number, ev.party, ev.result].filter(function (x) { return x; });
           return h("li", { class: "tl-event" + (ev.date > asOf ? " future" : ""), "data-type": ev.type },
-            h("span", { class: "tl-type" }, TYPE_LABEL[ev.type] || ev.type), h("span", null, parts.join(" · "), eventFiles(ev)));
+            h("span", { class: "tl-type" }, TYPE_LABEL[ev.type] || ev.type), h("span", null, parts.join(" · "), eventFiles(ev),
+              ev.noteRef ? noteBlock(ev.note, ev.noteRef, ev.number || TYPE_LABEL[ev.type]) : null));
         }))));
     });
     return h("section", null, h("h3", null, "History"), list);
@@ -395,6 +440,6 @@
 
   ui.docPanel = {
     open: open, openByNo: openByNo, openNew: openNew, close: close,
-    timeline: timeline, timelineCount: timelineCount, friendlyError: friendlyError, saveField: saveField, asBuiltAction: asBuiltAction
+    timeline: timeline, timelineCount: timelineCount, noteLines: noteLines, saveNote: saveNote, friendlyError: friendlyError, saveField: saveField, asBuiltAction: asBuiltAction
   };
 })(typeof window !== "undefined" ? window : globalThis);

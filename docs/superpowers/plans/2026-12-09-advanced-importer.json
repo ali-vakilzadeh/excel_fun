@@ -499,18 +499,21 @@
     {
       "id": "MI3",
       "title": "Screens: notes in the panel, the wizard, e2e, README, About 1.1",
-      "status": "not-started",
+      "status": "in-progress",
       "sessionBudget": "full session",
       "dependsOn": [
         "MI2"
       ],
-      "executionLog": [],
+      "executionLog": [
+        "2026-12-09 T3.1 done: the document panel shows revision, transmittal and comment-sheet notes under their revision or event; lines starting with '**' get class 'misfit' (yellow, signal bar). The DCC gets 'Edit note' / 'Add note', a dialog (so a db refresh cannot replace the text being typed) that runs record.update {coll, id, base:{note|notes: old}, patch}. Other roles read only; the vendor sees what scope leaves (MI1). Reply sheets have no note field, so none is shown for them. doc-panel.test.js +3 (RED then GREEN); full suite 381/381.",
+        "2026-12-09 T3.1 extra: server-mdr.test.js now checks that /api/edms/version changes after importMdr (quiet persist still bumps meta.version), so other open sessions reload by polling. The MI2 carry-forward note about the wizard reloading by itself was wrong: app.op and app.send reload the caller's db after the server accepts."
+      ],
       "goal": "The DCC can run the migration from the Import tab, read the report, and see and edit '**' notes in the document panel.",
       "tasks": [
         {
           "id": "T3.1",
           "title": "Notes in the document panel",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "modify": [
               "pb_public/app/js/ui/doc-panel.js",

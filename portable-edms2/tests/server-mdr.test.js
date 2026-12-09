@@ -63,9 +63,11 @@ describe("server importMdr", () => {
 
   serverTest("DCC migrates the MDR: a before-import snapshot, one summary row, no status rows; a second run is refused", async () => {
     const args = await argsFor(s, dcc, fixtureRows());
+    const v0 = (await s.api("GET", "/api/edms/version", undefined, v1)).body.version;
     const r = await op(dcc, "importMdr", args);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.ok(r.body.result.counts.documents > 0);
+    assert.notEqual((await s.api("GET", "/api/edms/version", undefined, v1)).body.version, v0, "other sessions see a new version and reload");
     assert.match(r.body.result.snapshot, /^before-import-[0-9]{8}-[0-9]{6}(-[0-9]+)?[.]json$/);
     assert.deepStrictEqual(await snapshotNames(s, admin), [r.body.result.snapshot]);
 

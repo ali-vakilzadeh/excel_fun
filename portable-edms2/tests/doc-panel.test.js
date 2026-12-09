@@ -131,3 +131,45 @@ test("docPanel.asBuiltAction: 'mark' for a closed AFC, AFD or AFP document, 'cle
   const marked = M.update(db, "documents", afc.id, { asBuiltDate: "2026-02-20" });
   assert.equal(P.asBuiltAction(db, marked, at), "clear");
 });
+
+test("docPanel.timeline: revision, transmittal and comment-sheet notes ride on their group and events, with what to edit", () => {
+  const { E, db, doc, revA, P } = world();
+  const M = E.model;
+  M.update(db, "revisions", revA.id, { note: "Duration: -46\nMDR row 5" });
+  const tin = db.transmittals.find((t) => t.direction === "in" && t.items.some((i) => i.revId === revA.id));
+  M.update(db, "transmittals", tin.id, { notes: "Created by the MDR migration" });
+  const crs = db.commentSheets.find((c) => c.revId === revA.id);
+  M.update(db, "commentSheets", crs.id, { note: '** Reviewer A result: "E"' });
+  const a = P.timeline(db, doc.id)[1];
+  assert.equal(a.note, "Duration: -46\nMDR row 5");
+  assert.deepStrictEqual(plain(a.noteRef), { coll: "revisions", id: revA.id, field: "note" });
+  const tev = a.events.find((e) => e.type === "TR_IN" && e.number === tin.number);
+  assert.equal(tev.note, "Created by the MDR migration");
+  assert.deepStrictEqual(plain(tev.noteRef), { coll: "transmittals", id: tin.id, field: "notes" });
+  const cev = a.events.find((e) => e.type === "CRS");
+  assert.equal(cev.note, '** Reviewer A result: "E"');
+  assert.deepStrictEqual(plain(cev.noteRef), { coll: "commentSheets", id: crs.id, field: "note" });
+  assert.equal(a.events.find((e) => e.type === "REV").note, undefined, "the revision note is on the group, not repeated on its event");
+  assert.equal(P.timeline(db, doc.id)[0].note, "", "a revision without a note");
+});
+
+test("docPanel.noteLines: one entry per non-blank line; '**' lines are misfits", () => {
+  const { P } = world();
+  assert.deepStrictEqual(plain(P.noteLines('** X: "#N/A"\nok')), [{ text: '** X: "#N/A"', misfit: true }, { text: "ok", misfit: false }]);
+  assert.deepStrictEqual(plain(P.noteLines("a\r\n\r\n  **b")), [{ text: "a", misfit: false }, { text: "  **b", misfit: true }]);
+  assert.deepStrictEqual(plain(P.noteLines("")), []);
+  assert.deepStrictEqual(plain(P.noteLines(null)), []);
+});
+
+test("docPanel.saveNote: record.update with the old note as base, transmittals by 'notes'", () => {
+  const { E, db, revA, P } = world();
+  const calls = fakeApp(E, db);
+  const tin = db.transmittals.find((t) => t.direction === "in");
+  assert.equal(P.saveNote({ coll: "revisions", id: revA.id, field: "note" }, "", "fixed").ok, true);
+  assert.equal(P.saveNote({ coll: "transmittals", id: tin.id, field: "notes" }, "", "x").ok, true);
+  assert.deepStrictEqual(calls, [
+    ["record.update", { coll: "revisions", id: revA.id, patch: { note: "fixed" }, base: { note: "" } }],
+    ["record.update", { coll: "transmittals", id: tin.id, patch: { notes: "x" }, base: { notes: "" } }]
+  ]);
+  assert.equal(E.model.get(db, "revisions", revA.id).note, "fixed");
+});

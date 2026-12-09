@@ -286,3 +286,8 @@ table.reg.admin-snapshots { width: auto; min-width: 420px; }
 .new-party { padding-left: 12px; border-left: 3px solid #e7e7e7; }
 .activity-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 8px; }
 .activity-pager { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+/* Notes in the document panel; '**' lines are values the MDR migration could not place. */
+.tl-note { margin: 2px 0 4px; color: var(--ink-soft); white-space: pre-wrap; font-size: 12px; }
+.tl-note .note-line.misfit { color: var(--ink); background: #fbf1d3; border-left: 3px solid var(--signal); padding-left: 4px; }
+.btn-link { border: 0; background: none; color: var(--focus); text-decoration: underline; cursor: pointer; }
+.note-edit { width: 100%; min-width: 28em; font-family: inherit; }
