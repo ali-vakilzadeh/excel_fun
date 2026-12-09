@@ -356,7 +356,7 @@
           "data-misfits": d.counts.misfits, "data-report": d.report.length }, countsText(d.counts)));
         if (d.report.length) {
           box.appendChild(h("ul", { class: "import-errors" }, d.report.slice(0, MAX_REPORT_SHOWN).map(function (r) {
-            return h("li", null, "Row " + r.row + " " + r.docNo + ": " + r.what + (r.column ? " in " + r.column : "") + (r.original ? ' "' + r.original + '"' : "") + (r.reason ? " - " + r.reason : ""));
+            return h("li", null, "Row " + r.row + (r.docNo ? " " + r.docNo : "") + ": " + r.what + (r.column ? " in " + r.column : "") + (r.original ? ' "' + r.original + '"' : "") + (r.reason ? " - " + r.reason : ""));
           }), d.report.length > MAX_REPORT_SHOWN ? h("li", null, "… and " + (d.report.length - MAX_REPORT_SHOWN) + " more in the report") : null));
           box.appendChild(reportDownload(d.report, "mdr-report"));
         }

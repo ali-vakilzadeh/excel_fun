@@ -16,6 +16,7 @@ const { openPage, hasChrome } = require("../tests/helpers/chrome");
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "docs", "images");
 const PDF = path.join(ROOT, "tests", "fixtures", "files", "real.pdf");
+const MDR = path.join(ROOT, "tests", "fixtures", "mdr-messy.csv");
 const PREVIEW_ONLY = process.argv.includes("--preview-only");
 const { buildPreview } = require("./build-preview");
 
@@ -157,6 +158,22 @@ async function main() {
     await dcc.click("#imp-go");
     await until("the documents", () => rows(s, "documents"), (d) => d.length === MDL_ROWS.length - 1);
     await dcc.waitFor(idle);
+
+    // ---- the MDR migration wizard: step 5 after a dry run on the fixture (nothing imported) ------
+    // A PNG only: the preview (preview.html) is not given this screen.
+    if (!PREVIEW_ONLY) {
+      await dcc.click("#imp-mode-mdr");
+      await dcc.waitFor("document.getElementById('mdr-file')");
+      await dcc.upload("#mdr-file", MDR);
+      await dcc.waitFor("document.getElementById('mdr-originator')");
+      await dcc.eval("(() => { const el = document.getElementById('mdr-originator'); el.value = el.options[1].value; el.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await dcc.click("#mdr-dry");
+      await dcc.waitFor("document.getElementById('mdr-counts')");
+      await dcc.eval("document.querySelectorAll('.toast').forEach((x) => x.remove()); document.getElementById('mdr-step5').scrollIntoView({ block: 'start' })");
+      await sleep(400);
+      await dcc.screenshot(path.join(OUT, "dcc-mdr-import.png"));
+      console.log("wrote docs/images/dcc-mdr-import.png");
+    }
 
     // ---- vendor1 sends three documents with files -----------------------------------------------
     const v1 = await open("vendor1", "4831");

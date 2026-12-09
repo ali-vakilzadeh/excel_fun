@@ -514,7 +514,10 @@
         "Ruling: Import is enabled only after a dry run whose settings are still the current ones (any change asks for a new dry run), and it sends exactly the dry-run settings — cost if wrong: one extra click.",
         "Ruling: when the project has exactly one possible originator (an originator party or reviewer A's party) the wizard pre-selects it as the default; otherwise the DCC must choose — cost if wrong: a pre-filled default the DCC did not pick (shown in step 4 and checked by the dry run).",
         "Ruling: valuesOf (the value step's list) skips cells the planner never looks up: blank, dash, and letter numbers in a result column — cost if wrong: such values cannot be given a code (the planner ignores them anyway).",
-        "Ruling: new review-result codes added in step 3 go to the end of the worst-first rank if they approve, else to the top; the DCC reorders with Up/Down — cost if wrong: a multi-code cell keeps a different code until reordered."
+        "Ruling: new review-result codes added in step 3 go to the end of the worst-first rank if they approve, else to the top; the DCC reorders with Up/Down — cost if wrong: a multi-code cell keeps a different code until reordered.",
+        "T3.3: e2e-mdr.test.js (dcc1 MDR mode, fixture 40 rows, mapping/value/originator edits, dry run, report CSV, import with before-import snapshot, reload: tab gone, misfit note in panel, vendor1 sees returns, no console errors) passes in 28 s. screenshots.js adds docs/images/dcc-mdr-import.png; dcc-import.png re-shot with the mode switch; preview.html untouched. README 3.3 'MDR migration' added and 3.2's Import-tab line updated; MI3 manual lines appended to WP8. Full gate 391/391.",
+        "Ruling (T3.3): fixed a dry-run report line without a Doc No ('Row 5 : ...' read 'Row 5 undefined'-style); now 'Row 5: ...' - cost if wrong: none, display only.",
+        "Ruling (T3.3): README places the migration as section 3.3 under First-time setup, not a new top-level section, so the Contents numbering is unchanged - cost if wrong: harder to find from the Contents list."
       ],
       "goal": "The DCC can run the migration from the Import tab, read the report, and see and edit '**' notes in the document panel.",
       "tasks": [
@@ -629,7 +632,7 @@
         {
           "id": "T3.3",
           "title": "Chrome e2e, screenshot, README, rulings",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "create": [
               "tests/e2e-mdr.test.js"

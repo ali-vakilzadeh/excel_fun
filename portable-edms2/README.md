@@ -173,10 +173,80 @@ settings.
      code. A blank originator is an error. The import does not create companies.
    - A man-hours column is recognised as Man-hours, Man Hours, MH or Manhours (a number of 0 or
      more). A blank cell leaves the man-hours empty; change them later by editing the document.
-   - After the MDL is imported the Import tab goes away. New documents are added one at a time
-     (Add document).
+   - After the MDL is imported, the Import tab stays only for the MDR migration (3.3), and only
+     while the project has no revisions or transmittals. Once the project has history the tab
+     goes away. New documents are added one at a time (Add document).
 
 ![MDL import preview](docs/images/dcc-import.png)
+
+### 3.3 MDR migration (bringing in an existing log)
+
+If the project already has a history kept in a spreadsheet (an MDR or document log with
+revisions, transmittals and review results), the DCC can bring it in once: **Import tab > MDR
+migration**. Save the sheet as CSV first.
+
+**When:** only while the project has no revisions and no transmittals. The migration may follow
+the plain MDL import; the documents already there are then updated, not added twice. After the
+migration has run, neither import can run again.
+
+**The five steps:**
+
+1. **File:** choose the CSV. The encoding and separator are guessed; change them if the preview
+   looks wrong.
+2. **Columns:** each column of the sheet is matched to a field (Doc No, Title, Rev, the dates,
+   transmittal numbers, review results, notes and so on). The wizard suggests a match from the
+   header. A header it does not know is suggested as a revision note, so its text is kept.
+   **Skip this column** leaves a column out entirely.
+3. **Values:** match the words used in the sheet to the project's lists (originator, class,
+   final status, review results). Choose `**` to keep a value as it is but marked. For review
+   results you can add new codes to the list, and set the order "worst first" with Up/Down: when
+   one cell holds several results, the worst one counts. New codes that approve go to the end of
+   that order; the others go to the top. Here you also say how dates are written (day first or
+   month first) and which issue purpose each revision code means. Without an issue-purpose column,
+   D* revisions are IFR, C* are IFA and digit revisions are AFC unless you change it, so progress
+   counts the imported work.
+4. **Defaults:** the originator used where a row names none (required; if the project has only
+   one possible originator it is chosen for you), a class and final status, and what to use when
+   a date is blank or unreadable. By default a blank receipt date leaves that submission out
+   (its cells are listed in the report), a blank revision, sent-to-A or letter date takes the
+   receipt date, a blank return date means no comment sheet, and the forward date is the later
+   return date. Untick "Create sent to A transmittals" if the log never recorded them.
+5. **Dry run and import:** **Dry run** checks everything and shows what would be created, with
+   a list of every cell that did not fit. **Download report (CSV)** saves that list. **Save
+   settings** and **Load settings** keep your choices for a second try. **Import** is enabled
+   only after a dry run with the current settings and no errors; any change asks for a new dry
+   run. It imports exactly what the dry run showed.
+
+![MDR migration dry run](docs/images/dcc-mdr-import.png)
+
+**What the migration does:**
+
+- **A snapshot named `before-import-...` is taken first.** To undo the whole migration, the sys
+  admin restores it under **Admin > Snapshots** (it is listed as *Before the MDR migration*).
+- **Nothing is dropped.** A cell that does not fit is imported with `**` in front, or kept in a
+  note as `** Column: "text"`. Search the register and the document panels for `**` to clean
+  up. A problem with a whole row (for example an originator that is not a company of the
+  project) is written into that revision's note and listed in the report.
+- Transmittals the log did not number are created with the next free number after the highest
+  number in the file, and carry the note "Created by the MDR migration". A letter number that is
+  a dash, an Excel error or a number already used gets a made-up number, and the text is kept as
+  `** Number: "..."` in the transmittal notes. A letter to the client is made only when the row
+  has a letter number or date.
+- When a result cell says more than the code (for example "NO COMMENTS" read as AP), the text is
+  kept in the comment sheet note as `Reviewer Code: NO COMMENTS`.
+- Imported revisions have no files. Years missing from dates are guessed from the receipt date
+  and listed in the report.
+- Revisions now have notes. The notes of revisions, transmittals and comment sheets are shown in
+  the document panel; lines starting with `**` are highlighted.
+- An Open/Closed column is kept in the revision note and compared with the state the migration
+  gives each document. Documents marked closed in the old log but never returned by every
+  enabled reviewer (for example no client reply) show **With controller** afterwards; the report
+  lists them as "status differs" and the DCC decides each one.
+- Imported history counts as already circulated: vendors see all of their imported revisions,
+  notes and returns at once. The "hidden until forwarded" rule applies only to returns made
+  after the migration.
+- The activity log gets one line for the whole migration (counts and snapshot name), not one per
+  record.
 
 ## 4. Logging in and working
 

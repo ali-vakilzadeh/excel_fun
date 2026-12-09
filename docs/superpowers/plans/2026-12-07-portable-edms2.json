@@ -1884,7 +1884,14 @@
      "Manual (MI1): the MDR migration also closes the one-time plain MDL import.",
      "Manual (MI2): before the MDR migration writes anything, the server saves a snapshot named before-import-YYYYMMDD-HHMMSS.json. The sys admin can restore it from the Snapshots list like any other snapshot. The newest 3 are kept. A migration that is refused (already done, a project with history, a problem in the mapping) saves no snapshot.",
      "Manual (MI2): the activity log shows the migration as one line: 'MDR migration: N documents, M revisions, K transmittals, R returns (snapshot <name>)'. It has no line per record and no status-change lines; each document's current status is still set.",
-     "Manual (MI2): on the host PC, 2,000 MDR rows take about 5 seconds."
+     "Manual (MI2): on the host PC, 2,000 MDR rows take about 5 seconds.",
+     "Manual (MI3): the MDR migration is in the Import tab (MDR migration mode). After a plain MDL import the tab stays, with only the MDR mode, while the project has no revisions or transmittals; it goes once the project has history.",
+     "Manual (MI3): five steps - File, Columns, Values, Defaults, Dry run and import. Import is enabled only after a dry run with the current settings and no errors, and it imports exactly what the dry run showed. The report can be downloaded as CSV; the settings can be saved and loaded as JSON.",
+     "Manual (MI3): a header the wizard does not know is suggested as a revision note; 'Skip this column' leaves a column out. The Values step lists only cells the import looks up (no blanks, dashes, or letter numbers in a result column). '**' keeps a value as it is, marked.",
+     "Manual (MI3): new review-result codes added in the wizard go to the end of the worst-first order if they approve, else to the top; Up/Down reorders them.",
+     "Manual (MI3): when the project has exactly one possible originator, the wizard chooses it as the default originator.",
+     "Manual (MI3): default date fallbacks - a blank receipt date leaves the submission out (reported), blank revision, sent-to-A and letter dates take the receipt date, a blank return date means no comment sheet, the forward date is the later return date.",
+     "Manual (MI3): the Snapshots list names the migration's snapshot 'Before the MDR migration'."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [
