@@ -110,16 +110,21 @@
   {
    "id": "MI1",
    "title": "Pure core: values, model/scope, planner, op (Node-tested)",
-   "status": "not-started",
+   "status": "in-progress",
    "sessionBudget": "full session",
    "dependsOn": [],
-   "executionLog": [],
+   "executionLog": [
+    "2026-12-09 session start: owner approved the plan; native execution on main. Ruling: the ledger is this executionLog (project rule), not .superpowers/sdd/ - the plan is JSON and the sdd scripts read markdown - cost if wrong: none, the log carries the same lines.",
+    "T1.1 spike (400 docs, 2,000 revisions, 600 TR-IN + trInId updates, 1,600 comment sheets = 4,600 upserts; scratchpad copy of pb_hooks, deleted after): Node adds 292 ms; goja adds 1,391-1,438 ms; goja persist as today (store.persist: findByKey + one activity row per record) 6,848 ms -> 8.3 s wall; goja quiet persist (new Record + save per upsert, no lookup, no per-record activity, lastState by one UPDATE from status.all) 2,689 ms -> 4.1 s wall. Total with quiet persist is under the 6 s threshold.",
+    "Ruling (T1.1): planner needs no extra performance maps - model.batch's batchIdx already makes adds fast in goja (1.4 s); T1.4 keeps docNo/rev maps only for grouping - cost if wrong: MI2 timing test fails and maps get added then.",
+    "Ruling (T1.1, carried to MI2 T2.1): store.persist must get a quiet mode for importMdr that (a) skips findByKey for records the journal added (they are new), (b) writes no per-record create activity rows (spec: one summary row), (c) writes no status rows but still sets lastState. The current persist path costs 6.8 s on 2,000 rows and would break the 10 s budget with real files - cost if wrong: an import of 2,000 rows takes ~9-10 s."
+   ],
    "goal": "Everything except the server hooks and the screen: after MI1 the migration runs end to end in Node on the synthetic fixture and the ops-journal round trip passes.",
    "tasks": [
     {
      "id": "T1.1",
      "title": "Timing spike in goja (throwaway, first)",
-     "status": "not-started",
+     "status": "done",
      "files": {
       "create": [
        "(scratchpad only) spike-mdr-timing.js"
