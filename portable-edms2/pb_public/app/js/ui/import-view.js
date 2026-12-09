@@ -1,4 +1,6 @@
-// Import tab (the DCC's, until the MDL is imported once): CSV -> encoding and delimiter -> column mapping -> preview -> apply.
+// Import tab (the DCC's): two modes. Plain MDL (one row per document, until the MDL is imported once):
+// CSV -> encoding and delimiter -> column mapping -> preview -> apply. MDR with history (one row per
+// submission, while the project has no revisions or transmittals): ui/mdr-import-view.js.
 // Step 1 reads the file as bytes, so a different encoding can be chosen and the preview redone
 // without reading the file again. The wizard's state lives in this module, so the view refresh
 // after an import shows the same file, mapping and the import's result.
@@ -64,7 +66,18 @@
     return EDMS.csv.stringify(out);
   }
 
+  // The import modes the project still offers: 'mdl' until the MDL is imported, 'mdr' while the
+  // project has no history (no revisions, no transmittals) and no MDR migration has run.
+  function modes(db) {
+    var s = (db && db.settings) || {}, out = [];
+    if (!s.mdlImportedAt) out.push("mdl");
+    if (!s.mdrImportedAt && !(db.revisions || []).length && !(db.transmittals || []).length) out.push("mdr");
+    return out;
+  }
+
   // ---- UI -----------------------------------------------------------------------------------
+  var MODE_LABELS = { mdl: "Plain MDL (one row per document)", mdr: "MDR with history (one row per submission)" };
+  var mode = null;
   var S = { name: "", bytes: null, encoding: "auto", delimiter: "auto", table: null, mapping: {}, readError: "", result: null };
 
   function st() { return EDMS.app.state; }
@@ -226,11 +239,35 @@
     paintSummary(box);
   }
 
+  function mdrResult() { return !!(ui.mdrImport && ui.mdrImport.state().result); }
+
+  // The mode shown: the one chosen while the project still offers it (or while it holds this
+  // session's result), else the first one offered.
+  function currentMode(db) {
+    var m = modes(db);
+    if (mode === "mdl" && (m.indexOf("mdl") >= 0 || S.result)) return "mdl";
+    if (mode === "mdr" && (m.indexOf("mdr") >= 0 || mdrResult())) return "mdr";
+    return m[0] || (mdrResult() ? "mdr" : S.result ? "mdl" : null);
+  }
+
+  function modeSwitch(container) {
+    var db = st().db, cur = currentMode(db), list = modes(db);
+    if (list.indexOf(cur) < 0) list = [cur].concat(list);
+    if (list.length < 2) return h("strong", { id: "imp-mode" }, MODE_LABELS[cur] || "Import");
+    return h("div", { class: "seg", role: "group", "aria-label": "Import mode", id: "imp-mode" }, list.map(function (m) {
+      return h("button", { type: "button", class: "btn btn-small" + (m === cur ? " active" : ""), id: "imp-mode-" + m, "aria-pressed": m === cur ? "true" : "false",
+        onclick: function () { if (m !== cur) { mode = m; render(container); } } }, MODE_LABELS[m]);
+    }));
+  }
+
   function render(container) {
     ui.clear(container);
+    var cm = currentMode(st().db);
+    mode = cm;
+    if (cm === "mdr" && ui.mdrImport) { ui.mdrImport.render(container); return; }
     var scroll = h("div", { class: "view-scroll" });
     container.appendChild(h("div", { class: "toolbar", role: "toolbar", "aria-label": "Import tools" },
-      h("strong", null, "Import the MDL from CSV"),
+      modeSwitch(container),
       S.bytes ? h("button", { type: "button", class: "btn btn-small", onclick: function () {
         S.name = ""; S.bytes = null; S.table = null; S.mapping = {}; S.result = null; S.readError = "";
         render(container);
@@ -247,9 +284,10 @@
   ui.importView = {
     ENCODINGS: ENCODINGS, DELIMITERS: DELIMITERS,
     readTable: readTable, duplicateHeaders: duplicateHeaders, targetOptions: targetOptions, errorRowsCsv: errorRowsCsv,
+    modes: modes, modeSwitch: modeSwitch, currentMode: currentMode,
     loadBytes: loadBytes, render: render, state: function () { return S; }
   };
-  // The MDL is imported once: the tab goes away when settings.mdlImportedAt is set.
+  // The tab stays while a mode is offered, and while this session's MDR result is on screen.
   if (ui.registerTab) ui.registerTab({ id: "import", label: "Import", render: render, refresh: render, roles: ["dcc"],
-    show: function (s) { return !!s.db && !s.db.settings.mdlImportedAt; } });
+    show: function (s) { return !!s.db && (modes(s.db).length > 0 || mdrResult()); } });
 })(typeof window !== "undefined" ? window : globalThis);

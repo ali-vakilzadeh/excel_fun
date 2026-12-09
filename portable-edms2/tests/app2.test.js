@@ -416,3 +416,36 @@ test("index.html loads every script that exists, the shared core in the hooks' o
   assert.equal(srcs[srcs.length - 1], "app.js");
   ["storage/http.js", "ui/login.js", "ui/dom.js"].forEach((f) => assert.ok(srcs.indexOf(f) >= 0 && srcs.indexOf(f) < srcs.indexOf("app.js"), f));
 });
+
+test("call: a server-only op as JSON (http.op, not run locally); BUSY while it runs; success reloads and resolves the server's result", async () => {
+  const w = await booted();
+  const dbBefore = w.app.state.db;
+  const p = w.app.call("importMdr", { rows: [["Doc No"]], profile: {} });
+  assert.equal(w.http.opCalls.length, 1);
+  assert.equal(w.http.opCalls[0].name, "importMdr");
+  assert.equal(w.http.sendCalls.length, 0);
+  assert.strictEqual(w.app.state.db, dbBefore, "nothing applied locally");
+  assert.throws(() => w.app.call("importMdr", {}), (e) => e.code === "BUSY");
+  assert.throws(() => w.app.op("addDocument", ADD), (e) => e.code === "BUSY");
+  w.http.next.resolve({ result: { counts: { documents: 3 }, snapshot: "before-import-20261209-120000.json" }, version: 2 });
+  assert.equal((await p).snapshot, "before-import-20261209-120000.json");
+  assert.equal(w.log.filter((x) => x === "getDb").length, 2);
+  assert.equal(w.app.state.status.kind, "clean");
+});
+
+test("call: a refusal rejects to the caller with its fatal list; no dialog", async () => {
+  const w = await booted();
+  const p = w.app.call("importMdr", {});
+  const e = httpError(400, "IMPORT_FATAL", "Doc No is not mapped");
+  e.fatal = ["Doc No is not mapped"];
+  w.http.next.reject(e);
+  await assert.rejects(p, (x) => x.code === "IMPORT_FATAL" && x.fatal[0] === "Doc No is not mapped");
+  assert.equal(w.ui.errors.length, 0);
+  assert.equal(w.app.state.status.kind, "clean");
+});
+
+test("http: an error body's fatal list is kept on the error", async () => {
+  const { H } = httpWorld([{ status: 400, body: { code: "IMPORT_FATAL", message: "x", fatal: ["Doc No is not mapped", "y"] } }]);
+  H.setToken("t");
+  await assert.rejects(H.op("importMdr", {}), (e) => e.code === "IMPORT_FATAL" && e.fatal.length === 2 && e.fatal[0] === "Doc No is not mapped");
+});

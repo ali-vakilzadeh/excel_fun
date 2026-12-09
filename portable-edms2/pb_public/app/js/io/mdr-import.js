@@ -117,41 +117,62 @@
       codes.filter(function (c) { return bad.indexOf(c) < 0; }));
   }
 
+  // The distinct values of column c as the planner looks them up: cleaned, split into lines for
+  // a review result, upper-trimmed. -> [{value, count}], most frequent first, at most MAX_VALUES.
+  function valuesOf(rows, c, t) {
+    var freq = {}, seen = [];
+    (rows || []).slice(1).forEach(function (r) {
+      var cl = V.clean(r && r[c]), x = cl.text, res = t === "a.result" || t === "b.result";
+      if (cl.blank || cl.dash || (res && V.isLetterNo(x))) return;   // cells the planner never looks up
+      (res ? V.lines(x) : [x]).forEach(function (l) {
+        var u = up(l);
+        if (!has(freq, u)) { freq[u] = 0; seen.push(u); }
+        freq[u]++;
+      });
+    });
+    return seen.sort(function (a, b) { return freq[b] - freq[a]; }).slice(0, MAX_VALUES)
+      .map(function (u) { return { value: u, count: freq[u] }; });
+  }
+
+  // Fills what profile lacks for its mapped columns (a value map entry per distinct value, a date
+  // order per date column, a purpose per revision code), keeping every choice already made.
+  function fill(db, rows, profile) {
+    var s = db.settings, body = (rows || []).slice(1);
+    VALUE_T.forEach(function (t) { if (!profile.values[t]) profile.values[t] = {}; });
+    profile.columns.forEach(function (t, c) {
+      if (DATE_T.indexOf(t) >= 0 && !has(profile.dateOrder, c)) {
+        profile.dateOrder[c] = V.dateOrder(body.map(function (r) { return V.clean(r && r[c]).text; }).filter(Boolean));
+      }
+      if (VALUE_T.indexOf(t) >= 0) {
+        valuesOf(rows, c, t).forEach(function (x) {
+          if (!has(profile.values[t], x.value)) profile.values[t][x.value] = suggestValue(db, t, x.value);
+        });
+      }
+      if (t === "sub.rev") {
+        body.forEach(function (r) {
+          var x = V.clean(r && r[c]).text;
+          if (x && !has(profile.revPurpose, x)) profile.revPurpose[x] = V.purposeForRev(x, s.lists.issuePurpose);
+        });
+      }
+    });
+    return profile;
+  }
+
   function suggest(db, rows) {
-    var H = (rows && rows[0]) || [], s = db.settings, body = (rows || []).slice(1);
+    var H = (rows && rows[0]) || [], s = db.settings;
     var columns = [], used = {}, prev = null;
     H.forEach(function (h, c) {
       var t = guessTarget(db, h, prev);
       if (t !== "skip" && !MANY[t] && used[t]) t = "sub.note";
       used[t] = true; columns[c] = t; prev = t;
     });
-    var dateOrder = {}, values = {}, revPurpose = {};
-    VALUE_T.forEach(function (t) { values[t] = {}; });
-    columns.forEach(function (t, c) {
-      var texts = body.map(function (r) { return V.clean(r && r[c]).text; }).filter(Boolean);
-      if (DATE_T.indexOf(t) >= 0) dateOrder[c] = V.dateOrder(texts);
-      if (values[t]) {
-        var freq = {}, seen = [];
-        texts.forEach(function (x) {
-          (t === "a.result" || t === "b.result" ? V.lines(x) : [x]).forEach(function (l) {
-            var u = up(l);
-            if (!has(freq, u)) { freq[u] = 0; seen.push(u); }
-            freq[u]++;
-          });
-        });
-        seen.sort(function (a, b) { return freq[b] - freq[a]; }).slice(0, MAX_VALUES).forEach(function (u) {
-          if (!has(values[t], u)) values[t][u] = suggestValue(db, t, u);
-        });
-      }
-      if (t === "sub.rev") texts.forEach(function (x) { if (!has(revPurpose, x)) revPurpose[x] = V.purposeForRev(x, s.lists.issuePurpose); });
-    });
     var fallback = {};
     Object.keys(FALLBACK).forEach(function (k) { fallback[k] = FALLBACK[k]; });
-    return {
-      version: 1, columns: columns, dateOrder: dateOrder, values: values, revPurpose: revPurpose,
+    return fill(db, rows, {
+      version: 1, columns: columns, dateOrder: {}, values: {}, revPurpose: {},
       addResults: [], resultRank: defaultRank(s.lists.reviewResult),
       defaults: { originatorId: null, docClass: "", targetFinal: "", fallback: fallback, sentToA: true }
-    };
+    });
   }
 
   // ---- plan -------------------------------------------------------------------------------------
@@ -807,5 +828,6 @@
     return { counts: B.counts, report: B.report };
   }
 
-  EDMS.mdrImport = { TARGETS: TARGETS, suggest: suggest, plan: plan, apply: apply, statusCheck: statusCheck };
+  EDMS.mdrImport = { TARGETS: TARGETS, DATE_TARGETS: DATE_T, VALUE_TARGETS: VALUE_T, FALLBACK: FALLBACK, MAX_VALUES: MAX_VALUES,
+    suggest: suggest, fill: fill, valuesOf: valuesOf, defaultRank: defaultRank, plan: plan, apply: apply, statusCheck: statusCheck };
 })(typeof window !== "undefined" ? window : globalThis);

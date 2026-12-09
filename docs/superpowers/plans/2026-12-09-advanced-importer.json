@@ -506,7 +506,15 @@
       ],
       "executionLog": [
         "2026-12-09 T3.1 done: the document panel shows revision, transmittal and comment-sheet notes under their revision or event; lines starting with '**' get class 'misfit' (yellow, signal bar). The DCC gets 'Edit note' / 'Add note', a dialog (so a db refresh cannot replace the text being typed) that runs record.update {coll, id, base:{note|notes: old}, patch}. Other roles read only; the vendor sees what scope leaves (MI1). Reply sheets have no note field, so none is shown for them. doc-panel.test.js +3 (RED then GREEN); full suite 381/381.",
-        "2026-12-09 T3.1 extra: server-mdr.test.js now checks that /api/edms/version changes after importMdr (quiet persist still bumps meta.version), so other open sessions reload by polling. The MI2 carry-forward note about the wizard reloading by itself was wrong: app.op and app.send reload the caller's db after the server accepts."
+        "2026-12-09 T3.1 extra: server-mdr.test.js now checks that /api/edms/version changes after importMdr (quiet persist still bumps meta.version), so other open sessions reload by polling. The MI2 carry-forward note about the wizard reloading by itself was wrong: app.op and app.send reload the caller's db after the server accepts.",
+        "2026-12-09 T3.2 done: ui/mdr-import-view.js (five steps per spec 8; state in the module), Import tab modes and switch in import-view.js, mdr-import.js exports fill/valuesOf/defaultRank and the target lists so the wizard's value keys are the planner's own; app.call (server-only JSON op) and http passing e.fatal. Tests: mdr-import-view.test.js (6), shell visibility, app2 (+3); e2e-dcc updated.",
+        "Ruling: the wizard imports with EDMS.app.call('importMdr') (new: server-only, JSON, same busy flag, reloads after) instead of the plan's app.op — app.op would also run the migration in the browser first (slow on 2,000 rows) and returns no snapshot name — cost if wrong: one more client entry point to maintain.",
+        "Ruling: Import tab rule follows the owner's later ruling (spec 11 and 14) over spec 8's 'both disappear once either import has run': after a plain MDL import the tab stays with the MDR mode while the project has no revisions or transmittals and no MDR migration has run; it also stays while this session's MDR result panel is on screen (a reload clears it) — cost if wrong: the DCC sees the Import tab a little longer than spec 8 says.",
+        "Ruling: the MDL mode keeps showing its own result after a plain import even though only the MDR mode is still offered (the switch shows both buttons then) — cost if wrong: one extra button until the next reload.",
+        "Ruling: Import is enabled only after a dry run whose settings are still the current ones (any change asks for a new dry run), and it sends exactly the dry-run settings — cost if wrong: one extra click.",
+        "Ruling: when the project has exactly one possible originator (an originator party or reviewer A's party) the wizard pre-selects it as the default; otherwise the DCC must choose — cost if wrong: a pre-filled default the DCC did not pick (shown in step 4 and checked by the dry run).",
+        "Ruling: valuesOf (the value step's list) skips cells the planner never looks up: blank, dash, and letter numbers in a result column — cost if wrong: such values cannot be given a code (the planner ignores them anyway).",
+        "Ruling: new review-result codes added in step 3 go to the end of the worst-first rank if they approve, else to the top; the DCC reorders with Up/Down — cost if wrong: a multi-code cell keeps a different code until reordered."
       ],
       "goal": "The DCC can run the migration from the Import tab, read the report, and see and edit '**' notes in the document panel.",
       "tasks": [
@@ -565,7 +573,7 @@
         {
           "id": "T3.2",
           "title": "The MDR wizard and the Import tab rule",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "create": [
               "pb_public/app/js/ui/mdr-import-view.js",

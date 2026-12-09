@@ -218,11 +218,19 @@
   // An op with files (submit, returnComments): not applied locally. Resolves the op's result
   // after the db is reloaded; rejects with the server's error for the form to show.
   function send(name, args, files) {
+    return serverOnly(function () { return http().send(name, args || {}, files || {}); });
+  }
+  // An op run on the server only, as JSON (the MDR migration: the server's result carries the
+  // snapshot name, and running it here first would only repeat the work). Like send otherwise.
+  function call(name, args) {
+    return serverOnly(function () { return http().op(name, args || {}); });
+  }
+  function serverOnly(request) {
     if (busy) throw fail("BUSY", "Saving, please wait");
     if (!state.user) throw fail("AUTH", "Please log in again", 401);
     busy = true;
     setStatus("saving");
-    return http().send(name, args || {}, files || {}).then(function (r) {
+    return request().then(function (r) {
       busy = false;
       return refresh().then(function () { setStatus("clean"); return r ? r.result : undefined; });
     }, function (e) {
@@ -330,7 +338,7 @@
     state: state,
     POLL_MS: POLL_MS,
     init: init, boot: boot, load: load, reload: reload, refresh: refresh, poll: poll,
-    op: op, send: send, logout: logout, views: views,
+    op: op, send: send, call: call, logout: logout, views: views,
     deps: function () { return deps; },
     statusText: statusText, start: start
   };

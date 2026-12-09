@@ -202,6 +202,15 @@ table.reg.mapping th { cursor: default; position: static; }
 table.reg.mapping td { white-space: normal; }
 .import-errors { margin: 6px 0; padding-left: 20px; color: #7d1a14; max-height: 240px; overflow: auto; }
 .import-result { padding: 8px 10px; margin-bottom: 10px; background: #e5f2ea; border-left: 4px solid var(--closed); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.seg { display: inline-flex; gap: 0; }
+.seg .btn { border-radius: 0; }
+.seg .btn.active { background: var(--steel); color: #fff; }
+#mdr-result { display: block; }
+.mdr-values { margin: 8px 0 12px; }
+.mdr-values h3, .mdr-rank h3, .mdr-add-results h3, .sec h3 { font-size: 13px; margin: 10px 0 4px; }
+.mdr-values table.reg, #mdr-dates, #mdr-rev-purpose, #mdr-fallbacks { width: auto; }
+.mdr-values table.reg td { white-space: pre-wrap; }
+#mdr-rank li { margin: 2px 0; }
 table.reg.form-table { width: auto; }
 table.reg.form-table th { position: static; cursor: default; }
 table.reg.form-table td { vertical-align: middle; max-width: none; }

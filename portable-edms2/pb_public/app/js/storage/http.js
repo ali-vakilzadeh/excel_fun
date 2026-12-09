@@ -15,6 +15,7 @@
     e.code = code;
     e.status = status || 0;
     if (extra && Array.isArray(extra.errors)) e.errors = extra.errors;
+    if (extra && Array.isArray(extra.fatal)) e.fatal = extra.fatal;
     return e;
   }
 

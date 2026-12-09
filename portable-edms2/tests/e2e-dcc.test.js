@@ -100,7 +100,10 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     const docs = await until("10 documents", () => rows(s, "documents"), (d) => d.length === 10);
     assert.deepStrictEqual(Object.fromEntries(docs.map((d) => [d.docNo, String(d.manHours)])), MAN_HOURS);
     await p.waitFor(idle);
-    await p.waitFor("!document.getElementById('tab-import')");
+    // The plain import is done; the MDR migration is still offered while the project has no history.
+    await p.waitFor("document.getElementById('imp-result') && document.getElementById('imp-result').getAttribute('data-creates') === '10'");
+    assert.ok(await p.eval("!!document.getElementById('tab-import') && !!document.getElementById('imp-mode-mdr')"),
+      "Import tab stays with the MDR mode after the plain import");
 
     // ---- the register: 10 documents, with a Man-hours column ---------------------------------
     await tab(p, "register");
@@ -126,6 +129,7 @@ chromeTest("e2e: DCC parity on the server, through the UI", { timeout: 240000, s
     assert.equal(await p.eval("window.__t.modal().querySelectorAll('table.items tbody tr').length"), 1);
     await saveModal(p);
     const trs = await until("the two transmittals to A and B", () => rows(s, "transmittals"), (t) => t.length === 3);
+    await p.waitFor("!document.getElementById('tab-import')");   // the project has history: no import mode is left
     assert.deepStrictEqual(trs.filter((t) => t.direction === "out").map((t) => t.toId).sort(), ["p_A", "p_B"]);
 
     await p.click("[data-form=fromReviewer]");
