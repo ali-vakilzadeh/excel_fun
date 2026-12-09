@@ -414,18 +414,30 @@
     {
       "id": "MI2",
       "title": "Server: snapshot, transaction, quiet status, vendor read",
-      "status": "not-started",
+      "status": "done",
       "sessionBudget": "half session",
       "dependsOn": [
         "MI1"
       ],
-      "executionLog": [],
+      "executionLog": [
+        "2026-12-09 T2.1 RED: server-mdr 3 of 5 failed (no result.snapshot, no fatal[] in the error body, 2,000 rows took 31.9 s). The vendor-read and NOT_EMPTY tests passed at RED: the generic op route and MI1's scope already satisfied them; they stay as guards of the refusal-before-snapshot order.",
+        "2026-12-09 T2.1 profiling: in goja the planner took about 20 s per pass on 2,000 rows (V8 4.3 s), and persist took 9 s even when quiet. Both costs grew quadratically: model.liveLookup revTaken/numberTaken scanned every array on each add, and journal.changes did M.get scans plus docIds.indexOf per record.",
+        "2026-12-09 T2.1 timing (2,000 rows = fixture repeated, 1,127 documents, 1,897 revisions, 3,126 returns): 5.0 s wall alone with EDMS_PERF_STRICT=1 (run 4.3 s, persist 0.56 s, snapshot 0.04 s); 11.1 s and 17.8 s in two full EDMS_REQUIRE_SERVER=1 gates (many servers and Chromes at once).",
+        "Ruling (T2.1): no precheck outside the transaction. runInTx runs importMdr first; every refusal (FORBIDDEN, NOT_EMPTY, MDL_DONE, IMPORT_FATAL) throws before anything is written. Then it takes the before-import snapshot in the transaction (snapshots.take(tx, ...)), so the snapshot is exactly the data the op ran on, then the quiet persist and the summary row. A precheck plus the run planned twice, which cost 6.9 s on 2,000 rows. ops.precheck stays exported for MI3. Cost if wrong: if persist fails after the snapshot, the before-import file is left without an activity row (pruned at 3); the write lock is held for the run (about 5 s, once per project).",
+        "Ruling (T2.1): quiet persist writes the records the op added with one INSERT per collection from json_each in journal order, the statement restore uses. Like restore, this skips PocketBase record events and validation. Existing documents (after an MDL import) still go through findByKey + save. Cost if wrong: a future PocketBase hook on these collections would not see migrated rows.",
+        "Ruling (T2.1): quiet persist writes no activity rows at all: no create/update rows, no status rows, and no settings row for mdrImportedAt/mdlImportedAt. The one summary row ('MDR migration: N documents, M revisions, K transmittals, R returns (snapshot <name>)', action 'op', details {name, counts, snapshot, args summarised}) replaces the usual 'dcc1 ran importMdr' row. lastState is still written by one UPDATE. Cost if wrong: an activity search for 'ran importMdr' or for the settings change finds nothing; the summary row is the record.",
+        "Ruling (T2.1): changed core/model.js and core/journal.js, which are outside the brief's file list. Inside model.batch, revTaken and numberTaken use maps (key -> records, re-checked on read, kept up to date by add and update). journal.changes uses id maps and a seen-set. Upserts now carry 'added' for persist. Without this the 10 s budget cannot be met; it also speeds up every large batch op in the browser. Cost if wrong: a bug in the index upkeep would let a duplicate rev or number through inside a batch. The new model test (adds, a changed rev, a changed number) went RED when the indexUpdated call was removed; validateDb still checks everything.",
+        "Ruling (T2.1): the 10 s budget is checked with EDMS_PERF_STRICT=1 (5.0 s measured). The default gate allows 30 s, following the convention in import.test/status.test, because the loaded suite measured 11-18 s. Cost if wrong: a slowdown that keeps the run between 10 and 30 s would pass the default gate unnoticed.",
+        "2026-12-09 T2.1 added (beyond the brief): server test 'after an MDL import the documents are updated' covers the quiet persist's update path (1 update, same row id, lastState set). SNAPSHOT_FAILED (500) has no test: a snapshot failure cannot be forced on the test server without a fault hook.",
+        "Ruling (T2.1): ui/admin.js snapshotLabel now names the new kind 'Before the MDR migration'; before this change the Snapshots list would have called it 'Before a restore'. The file is outside the brief's list; admin.test covers it (RED, then GREEN). Restore already accepts the file because kindOf knows the kind. Cost if wrong: none beyond the label text.",
+        "2026-12-09 T2.1 GREEN: server-mdr 5/5; admin.test 7/7; full gate EDMS_REQUIRE_SERVER=1 378/378 (three runs; 2,000 rows took 11.1, 17.8 and 11.6 s under load). Commit 'feat(edms2): MDR migration on the server with a before-import snapshot'."
+      ],
       "goal": "importMdr runs through POST /api/edms/op on PocketBase with a before-import snapshot, one transaction, one summary activity row and no per-document status rows.",
       "tasks": [
         {
           "id": "T2.1",
           "title": "Op route, snapshots, store",
-          "status": "not-started",
+          "status": "done",
           "files": {
             "modify": [
               "pb_hooks/lib/ops-route.js",

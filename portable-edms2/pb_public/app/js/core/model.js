@@ -214,10 +214,33 @@
     return undefined;
   }
 
-  function indexAdded(db, name, r) {
-    if (!batchIdx || batchIdx.db !== db) return;
+  // Records by a uniqueness key (a revision's docId|rev, a numbered record's number): key ->
+  // records that had it when indexed. Callers re-check the record's current value, so a record
+  // whose key changed later is only a stale entry (update adds it under its new key).
+  function revKey(r) { return r.docId + "|" + norm(r.rev); }
+  function multiIndex(db, key, name, keyFn) {
+    if (!batchIdx[key]) {
+      var m = new Map();
+      coll(db, name).forEach(function (r) { multiAdd(m, keyFn(r), r); });
+      batchIdx[key] = m;
+    }
+    return batchIdx[key];
+  }
+  function multiAdd(m, k, r) { var l = m.get(k); if (l) { if (l.indexOf(r) < 0) l.push(r); } else m.set(k, [r]); }
+  function indexKeys(db, name, r) {
     if (batchIdx["id:" + name]) batchIdx["id:" + name].set(r.id, r);
     if (name === "documents" && batchIdx.docNo) batchIdx.docNo.set(norm(r.docNo), r);
+    if (name === "revisions" && batchIdx.rev) multiAdd(batchIdx.rev, revKey(r), r);
+    if (batchIdx["num:" + name] && !isBlank(r.number)) multiAdd(batchIdx["num:" + name], norm(r.number), r);
+  }
+  function indexAdded(db, name, r) {
+    if (!batchIdx || batchIdx.db !== db) return;
+    indexKeys(db, name, r);
+  }
+  function indexUpdated(db, name, r) {
+    if (!batchIdx || batchIdx.db !== db) return;
+    if (name === "revisions" && batchIdx.rev) multiAdd(batchIdx.rev, revKey(r), r);
+    if (batchIdx["num:" + name] && !isBlank(r.number)) multiAdd(batchIdx["num:" + name], norm(r.number), r);
   }
   function indexDocNoChanged(db, rec, oldDocNo) {
     if (!batchIdx || batchIdx.db !== db || !batchIdx.docNo) return;
@@ -242,11 +265,14 @@
       },
       revTaken: function (docId, rev, selfId) {
         var n = norm(rev);
-        return db.revisions.some(function (r) { return r.docId === docId && norm(r.rev) === n && r.id !== selfId; });
+        var list = batchIdx && batchIdx.db === db ? multiIndex(db, "rev", "revisions", revKey).get(docId + "|" + n) || [] : db.revisions;
+        return list.some(function (r) { return r.docId === docId && norm(r.rev) === n && r.id !== selfId; });
       },
       numberTaken: function (name, number, selfId) {
         var n = norm(number);
-        return coll(db, name).some(function (r) { return norm(r.number) === n && r.id !== selfId; });
+        var list = batchIdx && batchIdx.db === db ?
+          multiIndex(db, "num:" + name, name, function (r) { return norm(r.number); }).get(n) || [] : coll(db, name);
+        return list.some(function (r) { return norm(r.number) === n && r.id !== selfId; });
       },
       codeTaken: function (code, selfId) {
         var n = norm(code);
@@ -483,6 +509,7 @@
     Object.keys(rec).forEach(function (k) { if (!(k in next)) delete rec[k]; });
     Object.keys(next).forEach(function (k) { rec[k] = next[k]; });
     if (name === "documents" && oldDocNo !== rec.docNo) indexDocNoChanged(db, rec, oldDocNo);
+    indexUpdated(db, name, rec);
     docIdsOf(name, rec).forEach(function (x) { if (docIds.indexOf(x) < 0) docIds.push(x); });
     journal(db, "update", name, id, docIds);
     changed({ op: "update", coll: name, id: id });

@@ -1,11 +1,13 @@
 // Daily snapshots of the project data and restore (spec 13). A snapshot is a JSON file in
-// snapshots/: edms-YYYYMMDD.json (daily, newest 7 kept) or before-restore-YYYYMMDD-HHMMSS.json
-// (taken before each restore, newest 3 kept). It holds settings and the data collections, never
+// snapshots/: edms-YYYYMMDD.json (daily, newest 7 kept), before-restore-YYYYMMDD-HHMMSS.json
+// (taken before each restore, newest 3 kept) or before-import-YYYYMMDD-HHMMSS.json (taken before
+// the MDR migration, newest 3 kept). It holds settings and the data collections, never
 // users, PINs, the activity log or files. The file starts with a small header (format, kind,
 // takenAt, counts) so the list reads only the first bytes of each file.
 const DAILY_RE = /^edms-([0-9]{8})[.]json$/;
 const BEFORE_RE = /^before-restore-([0-9]{8}-[0-9]{6})(?:-([0-9]+))?[.]json$/;
-const KEEP = { daily: 7, "before-restore": 3 };
+const IMPORT_RE = /^before-import-([0-9]{8}-[0-9]{6})(?:-([0-9]+))?[.]json$/;
+const KEEP = { daily: 7, "before-restore": 3, "before-import": 3 };
 const HEAD_BYTES = 1024;
 const FORMAT = "edms2-snapshot";
 
@@ -19,10 +21,11 @@ function libs() {
   };
 }
 
-// 'daily' | 'before-restore' | '' (not a snapshot file name).
+// 'daily' | 'before-restore' | 'before-import' | '' (not a snapshot file name).
 function kindOf(name) {
   if (DAILY_RE.test(name)) return "daily";
   if (BEFORE_RE.test(name)) return "before-restore";
+  if (IMPORT_RE.test(name)) return "before-import";
   return "";
 }
 
@@ -30,7 +33,7 @@ function kindOf(name) {
 function sortKey(name) {
   const d = DAILY_RE.exec(name);
   if (d) return d[1];
-  const b = BEFORE_RE.exec(name);
+  const b = BEFORE_RE.exec(name) || IMPORT_RE.exec(name);
   return b ? b[1] + "-" + ("000" + (b[2] || "0")).slice(-4) : "";
 }
 
@@ -92,8 +95,8 @@ function take(app, kind, user) {
   let name;
   if (kind === "daily") {
     name = "edms-" + stamp + ".json";
-  } else if (kind === "before-restore") {
-    const base = "before-restore-" + stamp + "-" + at.slice(11).replace(/:/g, "");
+  } else if (kind === "before-restore" || kind === "before-import") {
+    const base = kind + "-" + stamp + "-" + at.slice(11).replace(/:/g, "");
     name = base + ".json";
     for (let i = 2; exists(dir + "/" + name); i++) name = base + "-" + i + ".json";
   } else {
@@ -111,7 +114,7 @@ function take(app, kind, user) {
   const head = headOf(text);
   const who = user || { username: "system", role: "" };
   L.activity.log(app, { username: who.username, role: who.role, action: "snapshot",
-    summary: (kind === "daily" ? "Daily snapshot " : "Snapshot before restore ") + name + " taken (" + head.documents + " documents)",
+    summary: (kind === "daily" ? "Daily snapshot " : kind === "before-import" ? "Snapshot before the MDR migration " : "Snapshot before restore ") + name + " taken (" + head.documents + " documents)",
     details: { name: name, kind: kind, documents: head.documents, counts: head.counts } });
   prune();
   return { name: name, taken: true };

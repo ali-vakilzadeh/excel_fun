@@ -71,6 +71,7 @@ test("admin.restoreWarning names the snapshot's date and what is kept; snapshotL
     "Everything entered after 2026-12-07 23:00 will be lost. Users, PINs and the activity log are kept.");
   assert.equal(A.snapshotLabel({ kind: "daily" }), "Daily");
   assert.equal(A.snapshotLabel({ kind: "before-restore" }), "Before a restore");
+  assert.equal(A.snapshotLabel({ kind: "before-import" }), "Before the MDR migration");
 });
 
 test("admin.activityQuery: trimmed filters in a fixed order, blanks left out, values encoded, then page and perPage", () => {

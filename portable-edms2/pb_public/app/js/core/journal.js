@@ -4,7 +4,7 @@
   "use strict";
   var EDMS = g.EDMS = g.EDMS || {};
 
-  // changes(db, settingsBeforeJson) -> {upserts:[{coll, rec}], removes:[{coll, id}], settingsChanged, docIds}
+  // changes(db, settingsBeforeJson) -> {upserts:[{coll, rec, added}], removes:[{coll, id}], settingsChanged, docIds}
   // Per record: add+update = upsert, add+remove = nothing, update+remove = remove. Upserts carry the
   // live record; an added record that is gone again (a rolled-back batch) is skipped. docIds lists
   // every document a kept change concerns (before and after), or 'all' when settings changed.
@@ -20,13 +20,22 @@
       (e.docIds || []).forEach(function (d) { if (s.docIds.indexOf(d) < 0) s.docIds.push(d); });
     });
 
-    var upserts = [], removes = [], docIds = [];
-    function addDocs(list) { list.forEach(function (d) { if (docIds.indexOf(d) < 0) docIds.push(d); }); }
+    // Maps, not scans: an MDR migration journals thousands of records.
+    var upserts = [], removes = [], docIds = [], seenDoc = Object.create(null), byId = Object.create(null);
+    function addDocs(list) { list.forEach(function (d) { if (!seenDoc[d]) { seenDoc[d] = true; docIds.push(d); } }); }
+    function live(coll, id) {
+      var m = byId[coll];
+      if (!m) {
+        m = byId[coll] = Object.create(null);
+        (db[coll] || []).forEach(function (r) { m[r.id] = r; });
+      }
+      return m[id];
+    }
     order.forEach(function (key) {
       var s = byKey[key];
-      var rec = s.removed ? undefined : M.get(db, s.coll, s.id);
+      var rec = s.removed ? undefined : live(s.coll, s.id);
       if (rec) {
-        upserts.push({ coll: s.coll, rec: rec });
+        upserts.push({ coll: s.coll, rec: rec, added: s.added });
         addDocs(s.docIds); addDocs(M.docIdsOf(s.coll, rec));
       } else if (!s.added) {
         removes.push({ coll: s.coll, id: s.id });

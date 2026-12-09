@@ -14,6 +14,7 @@ function sendError(e, err) {
   if (!err || !err.code || !err.status) return libs().auth.send(e, err);
   const body = { code: err.code, message: String(err.message) };
   if (Array.isArray(err.errors)) body.errors = err.errors;
+  if (Array.isArray(err.fatal)) body.fatal = err.fatal;
   return e.json(err.status, body);
 }
 
@@ -31,6 +32,9 @@ function argsForLog(args) {
 // the records before persist and are moved last, inside the transaction.
 // The op's work inside the transaction tx (its app): load, run, persist, log. Returns {result,
 // version}. Other routes call it to run an op on the user's behalf in their own transaction.
+// importMdr: the op runs first (its refusals throw before anything is written), then the
+// before-import snapshot is taken in the transaction, of the data the op ran on; the migration
+// persists quietly (no per-record or status rows) and logs one summary row instead of the op row.
 function runInTx(tx, user, name, args, today, up) {
   const L = libs();
   const files = up ? require(__hooks + "/lib/files.js") : null;
@@ -44,11 +48,33 @@ function runInTx(tx, user, name, args, today, up) {
     result = files.remap(up, result);
     logArgs = files.remap(up, args);
   }
-  const saved = L.store.persist(tx, db, before, user, { today: today });
-  L.activity.log(tx, { username: user.username, role: user.role, action: "op",
-    summary: user.username + " ran " + name, details: { name: name, args: argsForLog(logArgs) } });
+  const mdr = name === "importMdr" ? { snapshot: mdrSnapshot(tx, user) } : null;
+  const saved = L.store.persist(tx, db, before, user, { today: today, quietStatus: !!mdr });
+  if (mdr) {
+    result.snapshot = mdr.snapshot;
+    L.activity.log(tx, { username: user.username, role: user.role, action: "op", summary: mdrSummary(result),
+      details: { name: name, counts: result.counts, snapshot: mdr.snapshot, args: argsForLog(logArgs) } });
+  } else {
+    L.activity.log(tx, { username: user.username, role: user.role, action: "op",
+      summary: user.username + " ran " + name, details: { name: name, args: argsForLog(logArgs) } });
+  }
   if (up) files.move(up);
   return { result: result === undefined ? null : result, version: saved.version };
+}
+
+// 'MDR migration: N documents, M revisions, K transmittals, R returns (snapshot <name>)'
+function mdrSummary(res) {
+  const c = res.counts || {};
+  return "MDR migration: " + (c.documents || 0) + " documents, " + (c.revisions || 0) + " revisions, " +
+    ((c.trIn || 0) + (c.trOut || 0)) + " transmittals, " + ((c.returnsA || 0) + (c.returnsB || 0)) + " returns (snapshot " + res.snapshot + ")";
+}
+
+function mdrSnapshot(tx, user) {
+  try {
+    return require(__hooks + "/lib/snapshots.js").take(tx, "before-import", user).name;
+  } catch (err) {
+    throw libs().auth.fail(500, "SNAPSHOT_FAILED", "The snapshot before the migration failed, nothing was imported: " + String((err && err.message) || err));
+  }
 }
 
 function runOp(app, user, name, args, up) {

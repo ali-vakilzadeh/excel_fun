@@ -77,7 +77,7 @@
     var at = String(snap.takenAt || "").replace("T", " ").slice(0, 16);
     return "Everything entered after " + at + " will be lost. Users, PINs and the activity log are kept.";
   }
-  function snapshotLabel(snap) { return snap.kind === "daily" ? "Daily" : "Before a restore"; }
+  function snapshotLabel(snap) { return snap.kind === "daily" ? "Daily" : snap.kind === "before-import" ? "Before the MDR migration" : "Before a restore"; }
 
   // ---- UI -----------------------------------------------------------------------------------
   var containerEl = null;

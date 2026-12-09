@@ -54,12 +54,14 @@ function nameOf(coll, rec, docNo) {
   return String(rec.id);
 }
 
-// persist(app, db, settingsBeforeJson, user, ctx{today}) -> {version}. Writes the journal's
-// upserts and removes with one activity row each, the settings, every affected document's
-// lastState (with a 'status' row when a known state changed), the number floor and the version.
+// persist(app, db, settingsBeforeJson, user, ctx{today, quietStatus}) -> {version}. Writes the
+// journal's upserts and removes with one activity row each, the settings, every affected
+// document's lastState (with a 'status' row when a known state changed), the number floor and
+// the version. quietStatus (the MDR migration): no activity rows at all (the caller logs one
+// summary row), lastState still written, and records the op added are not looked up first.
 function persist(app, db, settingsBefore, user, ctx) {
   const EDMS = core();
-  const log = activity().log;
+  let log = activity().log;
   const ch = EDMS.journal.changes(db, settingsBefore);
   const byId = Object.create(null);
   db.documents.forEach((d) => { byId[d.id] = d; });
@@ -76,7 +78,21 @@ function persist(app, db, settingsBefore, user, ctx) {
       summary: user.username + " " + verb + " " + LABELS[coll] + " " + what }, who);
   }
 
+  const quiet = !!(ctx && ctx.quietStatus);
+  if (quiet) log = function () {};
+  // quiet: the records the op added go in with one INSERT per collection, in journal order
+  // (loadDb reads in rowid order), as restore writes them.
+  if (quiet) {
+    const added = Object.create(null);
+    ch.upserts.forEach((u) => { if (u.added) (added[u.coll] = added[u.coll] || []).push(u.rec); });
+    Object.keys(added).forEach((c) => {
+      app.db().newQuery("INSERT INTO " + c + " (id, [[key]], data) SELECT substr(lower(hex(randomblob(8))), 1, 15), " +
+        "CAST(json_extract(j.value, '$.id') AS TEXT), json(j.value) FROM json_each({:rows}) AS j ORDER BY j.key")
+        .bind({ rows: JSON.stringify(added[c]) }).execute();
+    });
+  }
   ch.upserts.forEach((u) => {
+    if (quiet && u.added) return;
     let rec = findByKey(app, u.coll, u.rec.id);
     const isNew = !rec;
     if (isNew) {
@@ -128,7 +144,7 @@ function persist(app, db, settingsBefore, user, ctx) {
       app.db().newQuery("UPDATE documents SET lastState = j.value FROM json_each({:m}) AS j WHERE documents.key = j.key")
         .bind({ m: JSON.stringify(changed) }).execute();
     }
-    activity().logMany(app, moves);
+    if (!quiet) activity().logMany(app, moves);
   }
 
   // Numbers handed out stay used even if their record is deleted or a restore goes back.

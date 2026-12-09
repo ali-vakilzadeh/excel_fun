@@ -391,3 +391,25 @@ test("MI1: revisions get note '' by default; a migrated flag is kept through upd
   assert.equal(M.get(db, "documents", doc.id).migrated, true);
   assert.deepStrictEqual(plain(M.validateDb(db)), []);
 });
+
+test("inside a batch the indexed duplicate checks see adds and updates (rev per document, numbers)", () => {
+  const { M, db } = fresh();
+  const { doc, rev } = seed(M, db);
+  const tr = (number) => M.add(db, "transmittals", { number, direction: "out", date: "2026-11-02", fromId: "p_CTRL", toId: "p_A", items: [{ docId: doc.id, revId: rev.id }] });
+  M.batch(db, () => {
+    tr("TR-OUT-0001");
+    assert.equal(code(() => M.add(db, "revisions", { docId: doc.id, rev: " a ", date: "2026-11-02" })), "DUPLICATE");
+    assert.equal(code(() => tr("tr-out-0001")), "DUPLICATE");
+    const b = M.add(db, "revisions", { docId: doc.id, rev: "B", date: "2026-11-03" });
+    assert.equal(code(() => M.add(db, "revisions", { docId: doc.id, rev: "b", date: "2026-11-04" })), "DUPLICATE", "an add in the batch is seen");
+    // a changed key: the new one is taken, the old one is free
+    M.update(db, "revisions", b.id, { rev: "C" });
+    assert.equal(code(() => M.add(db, "revisions", { docId: doc.id, rev: "C", date: "2026-11-04" })), "DUPLICATE");
+    M.add(db, "revisions", { docId: doc.id, rev: "B", date: "2026-11-05" });
+    const t2 = tr("TR-OUT-0002");
+    M.update(db, "transmittals", t2.id, { number: "TR-OUT-0009" });
+    assert.equal(code(() => tr("TR-OUT-0009")), "DUPLICATE");
+    tr("TR-OUT-0002");
+  });
+  assert.deepStrictEqual(plain(M.validateDb(db)), []);
+});

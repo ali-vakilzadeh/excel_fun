@@ -1881,7 +1881,10 @@
      "Manual (MI1): rows of the same document and revision are merged (the report says so). For document fields such as the title, the latest submission's value wins, and older differing values are reported. A row with no receipt date leaves its submission out, but the document is still created.",
      "Manual (MI1): a result cell with several lines (one per reviewer person) takes the worst result: Rejected, then Commented, then Approved with notes, then Approved. The original text is kept in the comment sheet note.",
      "Manual (MI1): when the MDR has an Open/Closed column, the import compares it with the status the system works out and lists every difference as 'status differs' in the report. The system's status is kept.",
-     "Manual (MI1): the MDR migration also closes the one-time plain MDL import."
+     "Manual (MI1): the MDR migration also closes the one-time plain MDL import.",
+     "Manual (MI2): before the MDR migration writes anything, the server saves a snapshot named before-import-YYYYMMDD-HHMMSS.json. The sys admin can restore it from the Snapshots list like any other snapshot. The newest 3 are kept. A migration that is refused (already done, a project with history, a problem in the mapping) saves no snapshot.",
+     "Manual (MI2): the activity log shows the migration as one line: 'MDR migration: N documents, M revisions, K transmittals, R returns (snapshot <name>)'. It has no line per record and no status-change lines; each document's current status is still set.",
+     "Manual (MI2): on the host PC, 2,000 MDR rows take about 5 seconds."
    ],
    "goal": "Ready for daily use on the host PC.",
    "tasks": [
