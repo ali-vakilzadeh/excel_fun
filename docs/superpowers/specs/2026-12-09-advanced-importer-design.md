@@ -118,7 +118,7 @@ The example is the owner's real log (`test.csv`, which stays outside the repo):
    - The document panel shows the notes of revisions, transmittals and comment sheets. Lines starting with `**` are styled as misfits.
    - Columns that change per row and have no field (Duration, planned and forecast dates, BOC Expected, Effect Days, EN–BOC, Action By, STATUS, reviewer names…) are mapped to **"Add to revision note"**. They are written as `Label: value` lines.
    - Every imported revision's note ends with `MDR row N`.
-3. **Steps the file never records.** Two made-up transmittals are created, each with the note `Created by the MDR migration`. The DCC can switch either one off.
+3. **Steps the file never records.** Two made-up transmittals are created, each with the note `Created by the MDR migration`. "Sent to A" can be switched off. "Returned to the originator" is always made (see 6.4).
    - **Sent to reviewer A:**
      - one outgoing transmittal to A per incoming transmittal, dated the receipt date by default (or a mapped column), carrying the same items;
      - only for documents that are not A's own;
@@ -134,7 +134,13 @@ The example is the owner's real log (`test.csv`, which stays outside the repo):
    - Every record the migration creates carries `migrated: true`. That covers documents, revisions, transmittals and comment sheets, made-up ones included.
    - `core/scope.js` treats migrated comment sheets, and migrated incoming transmittals, as released. A vendor sees them whether or not a "returned to originator" transmittal exists.
    - Revision notes are visible to everyone who can see the revision, vendors included.
-   - The "returned to originator" switch (choice 3) is therefore about **status** (the ball goes back to the originator), not about visibility.
+   - Migrated transmittals also show their notes to the vendor. Today a vendor sees a transmittal's notes only if it sent or received it.
+   - **"Returned to originator" is always made, with no switch** *(my call, from this ruling)*. The status engine does not read forwards, so this is not about status. But the screens do:
+     - the DCC's "comments to forward" list holds every sheet without `forwardedTrId` (`ui/dashboard.js`);
+     - the vendor's comment lists and compose form show only forwarded sheets (`ui/dashboard.js`, `ui/compose.js`).
+
+     Without the forward, about 1,000 old returns would flood the DCC's queue and be missing from the vendor's lists.
+   - Other roles already read everything (`roles.readsAll`), so only the vendor's scope changes.
    - New returns on imported revisions follow the normal rules, because they are not migrated.
    - A server test checks both cases: a vendor sees a migrated return that was never forwarded, and does not see a new, unforwarded return on the same document.
 
@@ -179,7 +185,7 @@ Every column gets one target. The suggestions come from header aliases; the DCC 
   - A mapped Originator cell that names no such party (a typo, or the client on a TQ row) does not stop the import. The row takes the default, gets `** Originator: "<text>"` in the revision note, and is listed in the report. *(my call: this follows the "everything goes in" ruling)*
 - Class, Final status, Issue purpose: one value each, or blank.
 - Each date fallback: "same as receipt date", "same as another mapped date", or "leave the record out".
-- The two made-up-transmittal switches.
+- The "sent to A" switch.
 
 ## 8. The screen (wizard, DCC only)
 
@@ -197,7 +203,7 @@ The Import tab gets a choice at the top: **Plain MDL (one row per document)** | 
                 [ ] Add A–E to the review-result list instead (tick "approves" per code)
                 Dates: Reviewer Date read as [Month first ▾] (found 7/19/2026)
 4. Defaults     Originator [Enereco ▾]  Class [VD ▾]  Final [AFC ▾]
-                [x] Create "sent to A" transmittals   [x] Create "returned to originator"
+                [x] Create "sent to A" transmittals
 5. Dry run      387 documents · 1,104 revisions · 512 incoming TR · 1,020 returns ·
                 618 made-up TR · 241 ** values · 37 guessed years · 15 rows left out
                 [Download report (CSV)]  [Save settings…]  [Load settings…]
@@ -324,6 +330,8 @@ Row problems never refuse; they go into the report.
 - The duration budget figure.
 - Report wording.
 - Grouping made-up transmittals by date.
+- Storage keeps each record as a JSON `data` blob (`pb_hooks/lib/store.js`), so `note` and `migrated` need no PocketBase migration. Check that `withDefaults`, `record.update`, `validateDb` and snapshot restore keep these keys.
+- Measure `importMdr` inside PocketBase on the synthetic data **as the first task**, before any UI. `revTaken` and `numberTaken` scan whole lists on each add, which is O(n²) in goja; build lookup maps in the planner if needed.
 - `before-import` joins the snapshot kinds and is kept like `before-restore`. The refusal checks (`MDL_DONE`, `NOT_EMPTY`, fatal plan errors) run before the snapshot is taken.
 
 ## 14. Rulings to add to the README / WP8 executionLog
