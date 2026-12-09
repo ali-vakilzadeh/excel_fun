@@ -144,6 +144,12 @@ The example is the owner's real log (`test.csv`, which stays outside the repo):
    - New returns on imported revisions follow the normal rules, because they are not migrated.
    - A server test checks both cases: a vendor sees a migrated return that was never forwarded, and does not see a new, unforwarded return on the same document.
 
+5. **No change to the review rules for documents that never went to the client** (owner, 2026-12-09, option b).
+   - Closure still needs an approving return from every enabled reviewer, as today.
+   - In the owner's file, about 200 documents have no client (BOC) data but are marked Closed. After migration they will show "With controller".
+   - **The document controller reviews and decides about each one.** The importer does not invent client returns, and does not add a per-document exemption.
+   - The dry run's status cross-check (section 8) lists these documents as `status differs` lines, so the report is the DCC's worklist. A column such as "EN - BOC" can be added to the revision note so the reason is visible in the panel.
+
 ## 7. Targets the DCC can map
 
 Every column gets one target. The suggestions come from header aliases; the DCC can change any of them.
@@ -221,6 +227,7 @@ The Import tab gets a choice at the top: **Plain MDL (one row per document)** | 
   - **Add the letters to the review-result list:** the DCC can choose to add a source code (such as A–E) to the list as a new result, with the original code and a label the DCC types, and ticks the codes that count as approving.
   - Because this changes the project's settings, the op does it inside the same transaction.
 - **Save and Load settings** write and read a JSON profile: mapping, value map, defaults, date orders and switches. It can be rehearsed on a copy of the project.
+- **Status cross-check** *(my call)*: after planning, the dry run runs `status.all` on the planned project. If a column is mapped to "File status (Open/Closed)", each document's latest-row value is compared with the computed closed state, for example "340 agree, 46 differ". Each disagreement is a report line, `status differs`. This is how a wrong value map (for example A–E) is caught before Import.
 - **Report CSV** columns: `Row, Doc No, What, Column, Original, Imported as, Reason`. The "What" values are: `misfit (**)`, `guessed year`, `fallback date`, `left out`, `merged duplicate`, `made-up transmittal`, `differing document value`, `date out of order`.
 - After the import, the result panel repeats the counts, links the snapshot name, and offers the report again.
 
@@ -340,6 +347,7 @@ Row problems never refuse; they go into the report.
 - Grouping made-up transmittals by date.
 - Storage keeps each record as a JSON `data` blob (`pb_hooks/lib/store.js`), so `note` and `migrated` need no PocketBase migration. Check that `withDefaults`, `record.update`, `validateDb` and snapshot restore keep these keys.
 - Measure `importMdr` inside PocketBase on the synthetic data **as the first task**, before any UI. `revTaken` and `numberTaken` scan whole lists on each add, which is O(n²) in goja; build lookup maps in the planner if needed.
+- **Status-change log** *(my call)*: the migration seeds each document's `lastState` without writing one "status changed" activity row per document. This matters when a plain import ran first, and otherwise 387 status moves dated today would flood "recent changes". The single "MDR migration" activity row stands for them.
 - `before-import` joins the snapshot kinds and is kept like `before-restore`. The refusal checks (`MDL_DONE`, `NOT_EMPTY`, fatal plan errors) run before the snapshot is taken.
 
 ## 14. Rulings to add to the README / WP8 executionLog
@@ -351,4 +359,5 @@ Row problems never refuse; they go into the report.
 - Made-up transmittals carry the note "Created by the MDR migration".
 - Imported revisions have no files. Missing years are guessed from the receipt date and listed in the report.
 - Revisions now have a Notes field. Notes of revisions, transmittals and comment sheets are shown in the document panel.
+- Documents marked closed in the old log but never returned by every enabled reviewer (for example no client reply) show "With controller" after the migration. The migration report lists them; the DCC decides each one.
 - Imported history counts as already circulated: vendors see all of their imported revisions, notes and returns. The "hide until forwarded" rule applies only to returns made after the migration.
