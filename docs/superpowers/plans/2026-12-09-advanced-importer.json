@@ -25,6 +25,7 @@
   "Made-up transmittals carry notes exactly 'Created by the MDR migration'. Every imported revision note ends with the line 'MDR row N' (N = 1-based CSV line of the row, header = 1).",
   "Every new screen gets a Chrome e2e path with rows (pure-builder tests never render).",
   "User-facing rulings of each package go into its executionLog AND are appended to WP8's executionLog in docs/superpowers/plans/2026-12-07-portable-edms2.json (memory rule edms2-rulings-to-manual); do not change WP8's status.",
+  "Product version (owner ruling 2026-12-09): code name 'Zoha', major version 1. PortableEDMS2 as built up to WP8 is 1.0; every new planned change raises the minor number by one, so this plan ships as 1.1 (the next plan 1.2, and so on). The single source is pb_public/app/js/core/version.js; it is not the db version polled by /api/edms/version nor model.SCHEMA_VERSION.",
   "Commit messages end with: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
  ],
  "reviewFocus": [
@@ -77,6 +78,8 @@
  "fileStructure": {
   "portable-edms2/pb_public/app/js/io/mdr-values.js": "new, pure: cell cleaning, misfit detection, date parsing (order sniff, serials, missing year), multi-line split, worst-result, purpose-from-revision, letter-number test",
   "portable-edms2/pb_public/app/js/io/mdr-import.js": "new, pure: TARGETS, suggest(db, rows), plan(db, rows, profile, ctx), apply(db, rows, profile, ctx), statusCheck, reportCsv",
+  "portable-edms2/pb_public/app/js/core/version.js": "new: EDMS.appVersion = {major:1, minor:1, codename:'Zoha', text:'1.1'}",
+  "portable-edms2/pb_public/app/js/ui/shell.js": "small About button in the header; About dialog shows the project name, 'Zoha' and the version",
   "portable-edms2/pb_public/app/js/core/model.js": "revisions.note default ''; 'migrated' kept as an optional boolean on documents, revisions, transmittals, commentSheets",
   "portable-edms2/pb_public/app/js/core/scope.js": "vendor scope: migrated comment sheets and migrated incoming transmittal items count as released; migrated transmittals keep notes",
   "portable-edms2/pb_public/app/js/core/ops.js": "importMdr op (DCC) + ops.precheck(name, db, user, args)",
@@ -89,7 +92,7 @@
   "portable-edms2/pb_public/app/js/ui/import-view.js": "mode choice (Plain MDL | MDR with history) and the tab visibility rule",
   "portable-edms2/pb_public/app/css/edms.css": "styles for '**' note lines and the wizard tables",
   "portable-edms2/pb_public/index.html": "script tags",
-  "portable-edms2/tests/fixtures/mdr-messy.csv": "new synthetic fixture (~40 rows), add to .gitattributes as text eol=crlf-safe if needed (multi-line quoted cells use CRLF)",
+  "portable-edms2/tests/fixtures/mdr-messy.csv": "new synthetic fixture (~40 rows), add the line 'tests/fixtures/mdr-messy.csv -text' to .gitattributes so the CRLF inside quoted cells survives autocrlf",
   "portable-edms2/tests/mdr-values.test.js, mdr-import.test.js, mdr-import-view.test.js, server-mdr.test.js, e2e-mdr.test.js": "new tests",
   "portable-edms2/README.md": "MDR migration section + rulings; screenshot docs/images/dcc-mdr-import.png"
  },
@@ -100,7 +103,7 @@
   "planResult": "plan(db, rows, profile, ctx{today}) -> { fatal: [string], counts: {documents, updates, revisions, trIn, trOut, sentToA, letters, returnsA, returnsB, forwards, misfits, guessedYears, leftOut, merged}, steps: [{coll, rec, key}] (ordered writes; rec may reference earlier steps by key via '$key' placeholders resolved in apply), report: [{row, docNo, what, column, original, importedAs, reason}] }. what is one of: 'misfit (**)','guessed year','fallback date','left out','merged duplicate','made-up transmittal','differing document value','date out of order','status differs'.",
   "applyResult": "apply(db, rows, profile, ctx) -> {counts, report} ; throws IMPORT_FATAL with e.fatal when plan.fatal is non-empty; runs inside model.batch; sets db.settings.mdrImportedAt = ctx.today; adds profile.addResults to lists.reviewResult first.",
   "statusCheck": "statusCheck(db, plannedByDocId:{docId: 'open'|'closed'}, today) -> report rows 'status differs' (file says X, system says <stateLabel>); used by plan when 'sub.fileStatus' is mapped, on a scratch copy.",
-  "op": "importMdr {rows: string[][], profile} (DCC) -> {counts, report, snapshot?}. Refusals: MDL_DONE (409) when settings.mdrImportedAt is set; NOT_EMPTY (409) when any revision or transmittal exists; BAD_VALUE (400) bad args/profile; IMPORT_FATAL (400) with e.fatal. ops.precheck(name, db, user, args) runs the same refusal checks without writing (no-op for other ops).",
+  "op": "importMdr {rows: string[][], profile} (DCC) -> {counts, report, snapshot?}. Refusals: MDL_DONE (409) when settings.mdrImportedAt is set; NOT_EMPTY (409) when any revision or transmittal exists; BAD_VALUE (400) bad args/profile; IMPORT_FATAL (400) with e.fatal. ops.precheck(name, db, user, args) runs all of these without writing (role, MDL_DONE, NOT_EMPTY, BAD_VALUE, and plan().fatal) so no snapshot is taken for a request that will be refused; no-op for other ops.",
   "migrated": "Every record created by apply has migrated: true (documents only when created, not when updated)."
  },
  "workPackages": [
@@ -128,25 +131,25 @@
        "model.add"
       ],
       "produces": [
-       "executionLog line: ms for 4,000 model.add calls (revisions + transmittals + commentSheets, 2,000 rows) in Node and inside PocketBase; decision 'planner keeps its own lookup maps: yes/no'"
+       "executionLog line: ms for ~4,200 model.add calls (2,000 rows) in Node and in goja, and ms for persisting them in one transaction; decisions: planner lookup maps yes/no, store.persist batching yes/no"
       ]
      },
      "steps": [
       {
        "n": 1,
        "kind": "code",
-       "text": "In the scratchpad, a temporary pb_hooks route (copied hooks dir, never committed) that builds a db with 400 documents and adds 2,000 revisions, 600 transmittals, 1,600 comment sheets via model.add inside model.batch, timing it; run the same script in Node via tests/helpers/load.js."
+       "text": "In the scratchpad, a temporary pb_hooks route (copied hooks dir, never committed) that builds a db with 400 documents and adds 2,000 revisions, 600 transmittals, 1,600 comment sheets via model.add inside model.batch, timing it; then, in the same route, store.persist(tx, db, before, user, {quietStatus:true}) inside app.runInTransaction (a local copy of persist with the quietStatus branch if MI2 has not added it), timed separately; run the add part in Node via tests/helpers/load.js too."
       },
       {
        "n": 2,
        "kind": "verify",
        "run": "start the copied server with tests/helpers/server.js conventions and call the route",
-       "expected": "two timings printed"
+       "expected": "three timings printed (Node adds, goja adds, goja persist)"
       },
       {
        "n": 3,
        "kind": "verify",
-       "text": "Record both timings in MI1.executionLog. If PocketBase > 6 s: T1.4 must keep docNo/rev/number maps and add records with model.batch's index (batchIdx) warm, and the ruling is logged. Delete the scratch hooks copy."
+       "text": "Record both timings in MI1.executionLog. The 6 s threshold applies to goja adds + persist together. If adds dominate: T1.4 keeps its own docNo/rev/number maps. If persist dominates: add a task to MI2 T2.1 to make store.persist faster (e.g. one prepared save path, no per-record lookups) and log the ruling. Delete the scratch hooks copy."
       }
      ]
     },
@@ -179,7 +182,7 @@
       {
        "n": 1,
        "kind": "test",
-       "text": "tests/fixtures/mdr-messy.csv (synthetic, ~40 rows, the 24-column layout of the owner's file renamed to made-up parties): headers 'S/N,Document No.,Description,Acme Transmittal,Rev.,Received Date,Planned Date,Duration,STATUS,Action By,Reviewer,Reviewer Code,Reviewer Date,Client LTR. NO.,Date,Client REPLY,REPLY DATE,Client STATUS,EN - Client'. Must contain: a document with 4 submissions (D0, D1, 00, 1); the same doc+rev on two transmittals; a transmittal number with a leading tab; a number '_R' suffix; '#N/A', '#VALUE!', 'FALSE' cells; Reviewer cells with 2-3 names on CRLF lines; Reviewer Code 'COMMENTED\\r\\nNO COMMENTS\\r\\nNOT YET'; a Client REPLY cell 'LT-HC-26-105\\r\\nC0\\r\\n6-27-26'; Reviewer Date column in M/D/YYYY with one '12-Sep'; one Excel serial '45994'; TQ-, CRS_ and RFC- doc numbers; one blank Doc No row; a blank last row; one row with Received Date '-'."
+       "text": "tests/fixtures/mdr-messy.csv (synthetic, ~40 rows, 20 columns modelled on the owner's layout with made-up parties): headers exactly 'S/N,Document No.,Description,Originator,Acme Transmittal,Rev.,Received Date,Planned Date,Duration,STATUS,Action By,Reviewer,Reviewer Code,Reviewer Date,Client LTR. NO.,Date,Client REPLY,REPLY DATE,Client STATUS,EN - Client'. Originator is 'Acme Engineering' except one row 'Zenith Partners' (unknown party). Must contain: a document with 4 submissions (D0, D1, 00, 1); a document with a C1 submission; a document with STATUS 'Closed' and a blank Client REPLY (statusCheck case); a TQ- document whose Duration cell is '#N/A' (e2e '**' note line) and one row with Client STATUS 'E'; the same doc+rev on two transmittals; a transmittal number with a leading tab; a number '_R' suffix; '#N/A', '#VALUE!', 'FALSE' cells; Reviewer cells with 2-3 names on CRLF lines; Reviewer Code 'COMMENTED\\r\\nNO COMMENTS\\r\\nNOT YET'; a Client REPLY cell 'LT-HC-26-105\\r\\nC0\\r\\n6-27-26'; Reviewer Date column in M/D/YYYY with one '12-Sep'; one Excel serial '45994'; TQ-, CRS_ and RFC- doc numbers; one blank Doc No row; a blank last row; one row with Received Date '-'."
       },
       {
        "n": 2,
@@ -196,7 +199,7 @@
       {
        "n": 4,
        "kind": "code",
-       "text": "io/mdr-values.js per sharedInterfaces.values. Month names English 3-letter, case-insensitive; 2-digit years -> 20YY; serial range 20000-80000 counted from 1899-12-30; missing year: year of refIso, +1 if the result is earlier than refIso (no refIso -> misfit). Register in pb_hooks/lib/core.js FILES after io/import.js and in index.html after io/import.js; add the fixture to .gitattributes so its CRLF bytes survive autocrlf."
+       "text": "io/mdr-values.js per sharedInterfaces.values. Month names English 3-letter, case-insensitive; 2-digit years -> 20YY; serial range 20000-80000 counted from 1899-12-30; missing year: year of refIso, +1 if the result is earlier than refIso (no refIso -> misfit). Register in pb_hooks/lib/core.js FILES after io/import.js and in index.html after io/import.js; add exactly 'tests/fixtures/mdr-messy.csv -text' to .gitattributes (before committing the fixture) so its CRLF bytes survive autocrlf."
       },
       {
        "n": 5,
@@ -347,7 +350,7 @@
        "n": 1,
        "kind": "test",
        "text": "ops.test.js + ops-journal.test.js",
-       "code": "vendor runs importMdr -> FORBIDDEN; DCC on an empty project -> counts returned, mdrImportedAt set; second run -> MDL_DONE 409; project with one revision -> NOT_EMPTY 409 and db unchanged; after importMdl (mdlImportedAt set, no history) -> allowed; profile without originatorId -> IMPORT_FATAL 400 with e.fatal; precheck('importMdr', ...) throws the same NOT_EMPTY without writing; precheck of another op name returns undefined.\nops-journal case importMdr: journal replay of the run equals the db."
+       "code": "vendor runs importMdr -> FORBIDDEN; DCC on an empty project -> counts returned, mdrImportedAt set; second run -> MDL_DONE 409; project with one revision -> NOT_EMPTY 409 and db unchanged; after importMdl (mdlImportedAt set, no history) -> allowed; profile without originatorId -> IMPORT_FATAL 400 with e.fatal; precheck('importMdr', ...) throws the same NOT_EMPTY without writing, and IMPORT_FATAL for a profile without originatorId; precheck of another op name returns undefined.\nops-journal case importMdr: journal replay of the run equals the db."
       },
       {
        "n": 2,
@@ -455,7 +458,7 @@
   },
   {
    "id": "MI3",
-   "title": "Screens: notes in the panel, the wizard, e2e, README",
+   "title": "Screens: notes in the panel, the wizard, e2e, README, About 1.1",
    "status": "not-started",
    "sessionBudget": "full session",
    "dependsOn": [
@@ -624,6 +627,64 @@
        "text": "docs(edms2): MDR migration e2e, screenshot and guide"
       }
      ]
+    },
+    {
+     "id": "T3.4",
+     "title": "Version 1.1 'Zoha' and the About button",
+     "status": "not-started",
+     "files": {
+      "create": [
+       "pb_public/app/js/core/version.js"
+      ],
+      "modify": [
+       "pb_public/app/js/ui/shell.js",
+       "pb_public/index.html",
+       "pb_hooks/lib/core.js",
+       "pb_public/app/css/edms.css",
+       "README.md"
+      ],
+      "test": [
+       "tests/shell.test.js",
+       "tests/e2e-roles.test.js"
+      ]
+     },
+     "interfaces": {
+      "consumes": [],
+      "produces": [
+       "EDMS.appVersion = {major:1, minor:1, codename:'Zoha', text:'1.1'}",
+       "shell header button #btn-about"
+      ]
+     },
+     "steps": [
+      {
+       "n": 1,
+       "kind": "test",
+       "text": "shell.test.js + one e2e line",
+       "code": "EDMS.appVersion deep-equals {major:1, minor:1, codename:'Zoha', text:'1.1'}; text === major + '.' + minor.\nshell header (built for each role: dcc, vendor, reviewer, viewer) contains a button #btn-about with text 'About', placed before Log out; aboutText(EDMS.appVersion, projectName) === 'PortableEDMS ' + 'Zoha' + ' - version 1.1' plus the project name line.\ne2e-roles: vendor1 clicks About -> a dialog shows 'Zoha' and 'Version 1.1'; Close dismisses it."
+      },
+      {
+       "n": 2,
+       "kind": "verify",
+       "run": "node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "new tests FAIL"
+      },
+      {
+       "n": 3,
+       "kind": "code",
+       "text": "core/version.js (IIFE, loaded first among core files in core.js FILES and index.html). shell.js: a small 'btn btn-small' About button for every logged-in role; it opens the existing modal pattern (as Change PIN) with the app name, code name 'Zoha', 'Version 1.1' and the project name from settings; no server call. README: a 'Versions' section: 1.0 Zoha = PortableEDMS2 up to WP8; 1.1 Zoha = MDR migration (advanced importer); rule: each planned change raises the minor number by one, version.js is the only place it is set."
+      },
+      {
+       "n": 4,
+       "kind": "verify",
+       "run": "$env:EDMS_REQUIRE_SERVER=1; node --test \"portable-edms2/tests/**/*.test.js\"",
+       "expected": "all pass with EDMS_REQUIRE_CHROME=1"
+      },
+      {
+       "n": 5,
+       "kind": "commit",
+       "text": "feat(edms2): version 1.1 Zoha and the About button"
+      }
+     ]
     }
    ],
    "exitCriteria": [
@@ -698,6 +759,9 @@
   ],
   "14 rulings to README / WP8": [
    "T3.3"
+  ],
+  "owner request 2026-12-09: About button, version 1.1, code name Zoha": [
+   "T3.4"
   ]
  }
 }
